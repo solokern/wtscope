@@ -1,0 +1,28 @@
+[package]
+name = "wtscope"
+description = "Read-only conflict radar for Git worktrees: which files are changed in more than one, and which worktrees are safe to remove"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# This test reads files of the whole repository.
+exclude = ["/tests/contract.rs"]
+
+[[bin]]
+name = "wtscope"
+path = "src/main.rs"
+
+[dependencies]
+wtscope-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

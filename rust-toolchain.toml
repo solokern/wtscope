@@ -1,0 +1,6 @@
+# Pinned so that rustfmt and clippy agree everywhere. The oldest supported
+# compiler is `rust-version` in Cargo.toml, and CI tests that one as well.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

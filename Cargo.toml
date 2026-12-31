@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = ["crates/wtscope-core", "crates/wtscope-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+authors = ["solokern"]
+repository = "https://github.com/solokern/wtscope"
+# The Homebrew formula needs one.
+homepage = "https://github.com/solokern/wtscope#readme"
+readme = "README.md"
+keywords = ["git", "worktree", "ai-agents", "conflicts", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[workspace.dependencies]
+wtscope-core = { version = "0.1.0", path = "crates/wtscope-core" }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+toml = { version = "1.0", default-features = false, features = ["std", "parse", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# A gate that panics has no answer, and an agent may take that for a yes.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+# Output goes through one writer that tolerates a closed pipe, and only `main` picks the exit code.
+print_stdout = "deny"
+print_stderr = "deny"
+exit = "deny"
+dbg_macro = "deny"
+allow_attributes_without_reason = "deny"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# `dist` builds releases with this profile.
+[profile.dist]
+inherits = "release"

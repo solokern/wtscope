@@ -1,0 +1,31 @@
+# Release builds: https://axodotdev.github.io/cargo-dist
+# Run `dist generate` after a change; it writes .github/workflows/release.yml.
+
+[workspace]
+members = ["cargo:."]
+
+[dist]
+cargo-dist-version = "0.34.0"
+ci = "github"
+pr-run-mode = "plan"
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-musl",
+]
+installers = ["shell", "homebrew"]
+tap = "solokern/homebrew-tap"
+publish-jobs = ["homebrew"]
+install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
+install-updater = false
+checksum = "sha256"
+# SLSA provenance for every file of a release, the installer included.
+github-attestations = true
+github-attestations-phase = "host"
+
+[dist.github-action-commits]
+"actions/checkout" = "d23441a48e516b6c34aea4fa41551a30e30af803"          # v6
+"actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"   # v7.0.2
+"actions/download-artifact" = "9000827ccba6bdab643e8b6fd33ac0654aef8333" # v8.0.2
+"actions/attest" = "1e69f48acb82d1966a394da916b4c1698aa569d6"            # v4.2.2

@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Repository rules (personal data, file length, copies)
+        run: scripts/check-hygiene.sh
+        env:
+          # Words that must not appear in this repository. Not printed.
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+      - name: Shell scripts
+        if: runner.os == 'Linux'
+        run: shellcheck scripts/*.sh benches/*.sh
+      - run: cargo fmt --all --check
+      - name: Clippy (pedantic)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Unit and integration tests
+        run: cargo test --workspace --all-targets --locked
+      - name: Doc tests
+        run: cargo test --workspace --doc --locked
+      - name: Documentation
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: The published schema is the one that wtscope prints
+        run: cargo run --quiet --locked -- --schema | cmp - schemas/v1.output.schema.json
+
+  # What the release ships for Linux.
+  musl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add x86_64-unknown-linux-musl
+      - run: cargo test --workspace --locked --target x86_64-unknown-linux-musl
+      - name: The program needs no shared library
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          file target/x86_64-unknown-linux-musl/release/wtscope | grep -E 'static(ally|-pie) linked'
+
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: "1.89"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.89 --profile minimal
+      - run: cargo test --workspace --locked
+
+  # The README promises that this version is enough.
+  oldest-git:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GIT_TARBALL: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.31.0.tar.gz
+      GIT_SHA256: bc6168777883562569144d536e8a855b12d25d46870d95188a3064260d7784ee
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Build Git 2.31
+        run: |
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends zlib1g-dev
+          mkdir "$RUNNER_TEMP/git" && cd "$RUNNER_TEMP/git"
+          curl --proto '=https' -sSfL -o git.tar.gz "$GIT_TARBALL"
+          echo "$GIT_SHA256  git.tar.gz" | sha256sum --check
+          tar xzf git.tar.gz --strip-components 1
+          options=(prefix="$RUNNER_TEMP/old" NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_OPENSSL=1 NO_PERL=1 NO_PYTHON=1 NO_TCLTK=1)
+          make --silent -j"$(nproc)" "${options[@]}" install
+          echo "$RUNNER_TEMP/old/bin" >> "$GITHUB_PATH"
+      - run: git --version && cargo test --workspace --locked
+
+  deny:
+    name: licenses and advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

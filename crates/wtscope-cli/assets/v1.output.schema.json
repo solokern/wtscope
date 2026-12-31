@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/solokern/wtscope/main/schemas/v1.output.schema.json",
+  "title": "wtscope --json output, version 1",
+  "description": "One object per call, on one line. Later 1.x versions may add fields, so ignore unknown ones. In all text, characters that are invisible or act on a terminal are replaced by U+FFFD.",
+  "type": "object",
+  "required": ["schema_version", "kind"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "kind": { "enum": ["overview", "overlaps", "stale", "config", "error"] }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/overview" },
+    { "$ref": "#/$defs/overlaps" },
+    { "$ref": "#/$defs/stale" },
+    { "$ref": "#/$defs/config" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "overview": {
+      "description": "From `wtscope overview`.",
+      "type": "object",
+      "required": [
+        "kind", "complete", "base", "worktrees", "overlap_count", "identical_count", "overlaps",
+        "problems", "notes"
+      ],
+      "properties": {
+        "kind": { "const": "overview" },
+        "complete": { "$ref": "#/$defs/complete" },
+        "base": { "$ref": "#/$defs/base" },
+        "worktrees": {
+          "description": "All worktrees, the main one first.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/summary" }
+        },
+        "overlap_count": { "type": "integer", "minimum": 0 },
+        "identical_count": { "$ref": "#/$defs/identical_count" },
+        "overlaps": { "type": "array", "items": { "$ref": "#/$defs/overlap" } },
+        "problems": { "$ref": "#/$defs/problems" },
+        "notes": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "overlaps": {
+      "description": "From `wtscope overlaps`.",
+      "type": "object",
+      "required": [
+        "kind", "scope", "worktree_count", "complete", "base", "overlap_count", "identical_count",
+        "overlaps", "problems", "notes"
+      ],
+      "properties": {
+        "kind": { "const": "overlaps" },
+        "scope": {
+          "description": "all: between any two worktrees. current: between the current one and any other. paths: changes elsewhere to the given paths.",
+          "enum": ["all", "current", "paths"]
+        },
+        "worktree_count": {
+          "description": "Worktrees with a working tree, inspected or not.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "complete": { "$ref": "#/$defs/complete" },
+        "base": { "$ref": "#/$defs/base" },
+        "overlap_count": { "type": "integer", "minimum": 0 },
+        "identical_count": { "$ref": "#/$defs/identical_count" },
+        "overlaps": {
+          "description": "Every overlap, those of the current worktree first.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/overlap" }
+        },
+        "problems": { "$ref": "#/$defs/problems" },
+        "notes": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "stale": {
+      "description": "From `wtscope stale`.",
+      "type": "object",
+      "required": [
+        "kind", "complete", "base", "stale_days", "safe_count", "worktrees", "problems", "notes"
+      ],
+      "properties": {
+        "kind": { "const": "stale" },
+        "complete": { "$ref": "#/$defs/complete" },
+        "base": { "$ref": "#/$defs/base" },
+        "stale_days": { "type": "integer", "minimum": 0 },
+        "safe_count": { "type": "integer", "minimum": 0 },
+        "worktrees": {
+          "description": "All linked worktrees. The main one cannot be removed and is left out.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/candidate" }
+        },
+        "problems": { "$ref": "#/$defs/problems" },
+        "notes": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "config": {
+      "description": "From `wtscope config --show`.",
+      "type": "object",
+      "required": ["kind", "settings", "protected", "user_file", "repo_file"],
+      "properties": {
+        "kind": { "const": "config" },
+        "settings": {
+          "type": "object",
+          "required": ["base", "stale_days", "max_lines", "timeout"],
+          "properties": {
+            "base": { "$ref": "#/$defs/setting" },
+            "stale_days": { "$ref": "#/$defs/setting" },
+            "max_lines": { "$ref": "#/$defs/setting" },
+            "timeout": { "$ref": "#/$defs/setting" }
+          }
+        },
+        "protected": {
+          "description": "Patterns of branches that are never safe to remove, from all layers.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/setting" }
+        },
+        "user_file": { "type": ["string", "null"] },
+        "repo_file": { "type": ["string", "null"] }
+      }
+    },
+    "error": {
+      "description": "There is no answer. The message is on stderr as well.",
+      "type": "object",
+      "required": ["kind", "exit_code", "error"],
+      "properties": {
+        "kind": { "const": "error" },
+        "exit_code": { "enum": [2, 3] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "enum": ["usage", "git", "config"] },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    },
+    "complete": {
+      "description": "Everything could be inspected. If false, there may be more than what is reported, and `problems` says why.",
+      "type": "boolean"
+    },
+    "identical_count": {
+      "description": "Files that several worktrees changed to exactly the same content, as stacked branches do. They are no overlaps.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "base": {
+      "description": "What branches are compared with. Null if no branch with a usual name exists.",
+      "type": ["object", "null"],
+      "required": ["name", "commit"],
+      "properties": {
+        "name": { "type": "string" },
+        "commit": { "type": "string" }
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "message"],
+        "properties": {
+          "path": {
+            "description": "The worktree that could not be inspected. Null if it concerns all.",
+            "type": ["string", "null"]
+          },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "path": { "description": "The absolute path of the worktree.", "type": "string" },
+    "branch": {
+      "description": "Null if a commit is checked out. During a rebase, the branch that is being rebased.",
+      "type": ["string", "null"]
+    },
+    "head": {
+      "description": "The full commit id. Null on a branch without commits.",
+      "type": ["string", "null"]
+    },
+    "current": { "description": "The worktree that --root is in.", "type": "boolean" },
+    "count": {
+      "description": "Null if it could not be found out, or does not apply.",
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "path", "branch", "head", "current", "main", "detached", "bare", "missing", "locked",
+        "lock_reason", "in_progress", "ahead", "behind", "staged", "unstaged", "untracked",
+        "conflicted", "overlap_count"
+      ],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "branch": { "$ref": "#/$defs/branch" },
+        "head": { "$ref": "#/$defs/head" },
+        "current": { "$ref": "#/$defs/current" },
+        "main": { "type": "boolean" },
+        "detached": { "type": "boolean" },
+        "bare": { "type": "boolean" },
+        "missing": {
+          "description": "Its folder is gone. `git worktree prune` would forget it.",
+          "type": "boolean"
+        },
+        "locked": { "type": "boolean" },
+        "lock_reason": { "type": ["string", "null"] },
+        "in_progress": {
+          "enum": ["rebase", "am", "merge", "cherry-pick", "revert", "bisect", null]
+        },
+        "ahead": { "$ref": "#/$defs/count" },
+        "behind": { "$ref": "#/$defs/count" },
+        "staged": { "$ref": "#/$defs/count" },
+        "unstaged": { "$ref": "#/$defs/count" },
+        "untracked": { "$ref": "#/$defs/count" },
+        "conflicted": { "$ref": "#/$defs/count" },
+        "overlap_count": {
+          "description": "How many of the overlaps it takes part in.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "overlap": {
+      "description": "One file with different changes in different worktrees.",
+      "type": "object",
+      "required": ["file", "worktrees"],
+      "properties": {
+        "file": { "description": "Relative to the top of each worktree.", "type": "string" },
+        "worktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "branch", "head", "current", "states"],
+            "properties": {
+              "path": { "$ref": "#/$defs/path" },
+              "branch": { "$ref": "#/$defs/branch" },
+              "head": { "$ref": "#/$defs/head" },
+              "current": { "$ref": "#/$defs/current" },
+              "states": {
+                "description": "committed: in a commit that the base does not have. deleted: the change is that the file is gone.",
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "committed", "staged", "unstaged", "untracked", "conflicted", "deleted"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "reason": {
+      "enum": [
+        "missing", "locked", "current", "status_failed", "in_progress", "dirty",
+        "has_nested_worktree", "has_submodules", "protected", "unmerged", "review_squash_merged",
+        "no_commits_yet", "recent"
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "required": [
+        "path", "branch", "head", "current", "verdict", "safe_to_remove", "reasons", "merged",
+        "ahead", "changes_in_base", "dirty_count", "ignored_count", "ignored", "upstream_gone",
+        "idle_days", "commands"
+      ],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "branch": { "$ref": "#/$defs/branch" },
+        "head": { "$ref": "#/$defs/head" },
+        "current": { "$ref": "#/$defs/current" },
+        "verdict": {
+          "description": "safe_to_remove, or the first of `reasons`.",
+          "enum": [
+            "safe_to_remove", "missing", "locked", "current", "status_failed", "in_progress",
+            "dirty", "has_nested_worktree", "has_submodules", "protected", "unmerged",
+            "review_squash_merged", "no_commits_yet", "recent"
+          ]
+        },
+        "safe_to_remove": { "type": "boolean" },
+        "reasons": {
+          "description": "Every reason to keep it. Empty if it is safe to remove.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/reason" }
+        },
+        "merged": {
+          "description": "The base has all its commits. Null if unknown.",
+          "type": ["boolean", "null"]
+        },
+        "ahead": { "$ref": "#/$defs/count" },
+        "changes_in_base": {
+          "description": "For a branch that is not merged: every file that it changed looks the same in the base, as after a squash merge. Null if merged or unknown.",
+          "type": ["boolean", "null"]
+        },
+        "dirty_count": {
+          "description": "Uncommitted and untracked entries. An untracked folder is one.",
+          "$ref": "#/$defs/count"
+        },
+        "ignored_count": {
+          "description": "Ignored files and folders, which are deleted along with the worktree. A folder is one.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "ignored": {
+          "description": "The first 20 of them by name.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "upstream_gone": {
+          "description": "The branch had an upstream, which no longer exists.",
+          "type": "boolean"
+        },
+        "idle_days": {
+          "description": "Full days since HEAD last moved. Null if unknown.",
+          "$ref": "#/$defs/count"
+        },
+        "commands": {
+          "description": "What cleans it up, in this order, each as a list of arguments. wtscope never runs them. Empty unless it is safe, or if a name cannot be written down.",
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "setting": {
+      "type": "object",
+      "required": ["value", "source"],
+      "properties": {
+        "value": { "type": ["integer", "string", "array"] },
+        "source": { "enum": ["default", "user", "repo", "flag"] }
+      }
+    }
+  }
+}

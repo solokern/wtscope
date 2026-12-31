@@ -1,0 +1,16 @@
+[package]
+name = "wtscope-core"
+description = "Library behind wtscope: reads all Git worktrees of a repository in parallel, finds files changed in more than one, and tells which worktrees can go"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+wtscope - what is going on in all Git worktrees of a repository. Strictly read-only.
+
+  wtscope overview                    one line per worktree, and the files that collide
+  wtscope overlaps [path...]          files that are changed in more than one worktree. With paths:
+                                      who else has changed these files, before you edit them
+  wtscope stale                       which linked worktrees are safe to remove, and the commands
+  wtscope config --show               settings in effect, and who set them
+  wtscope --schema                    JSON Schema of the --json output
+  wtscope agent-guide                 snippet for AGENTS.md, CLAUDE.md or .cursorrules
+
+Options
+  --root <dir>         any folder of the repository (.)
+  --base <ref>         compare with this commit (origin/HEAD, develop, main or master)
+  --json               one JSON object instead of text
+  --current            overlaps: only those of the current worktree
+  --fail-on-overlap    overlaps: exit with 1 if there are any, with 2 if that cannot be told
+  --days <n>           stale: keep what was used in the last n days (0)
+  -h, --help   -V, --version
+
+Exit codes: 0 done, 1 overlap found by the gate, 2 wrong usage, Git error or incomplete gate,
+3 broken configuration file.
