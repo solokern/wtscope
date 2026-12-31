@@ -217,6 +217,20 @@ fn booby_trap(s: &Sandbox) {
     );
 }
 
+/// The tests that compare snapshots depend on it. Whether the lock of a `git maintenance` in the
+/// background gets into one is a matter of luck, so this looks for the process instead.
+#[test]
+fn a_commit_leaves_nothing_running_in_the_sandbox() {
+    let s = Sandbox::new();
+    s.write("repo/a.txt", "changed");
+    let mut git = s.git_command("repo");
+    git.args(["commit", "--quiet", "--all", "--message", "second"]);
+    let ran = common::Ran::new(git.env("GIT_TRACE", "1").output().unwrap());
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(ran.err.contains("commit"), "no trace: {}", ran.err);
+    assert!(!ran.err.contains("maintenance"), "{}", ran.err);
+}
+
 #[test]
 fn nothing_is_written_and_no_configured_program_runs() {
     let s = Sandbox::new();

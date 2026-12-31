@@ -53,8 +53,11 @@ impl Sandbox {
         let folder = std::env::temp_dir().canonicalize().unwrap().join(name);
         fs::create_dir_all(&folder).unwrap();
         let sandbox = Self(folder);
+        // Without the last one, a commit leaves `git maintenance` running in the background. Its lock
+        // comes and goes among the objects, and a snapshot would blame wtscope for that.
         let settings = "[user]\nname = Test\nemail = test@example.com\n\
-            [init]\ndefaultBranch = main\n[commit]\ngpgSign = false\n[protocol \"file\"]\nallow = always\n";
+            [init]\ndefaultBranch = main\n[commit]\ngpgSign = false\n[protocol \"file\"]\nallow = always\n\
+            [maintenance]\nauto = false\n";
         sandbox.write(".gitconfig", settings);
         sandbox
     }
