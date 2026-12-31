@@ -11,27 +11,30 @@ use crate::{
 };
 use serde::Serialize;
 use std::process::ExitCode;
-use wtscope_core::{Expected, Identity, Mismatch, Name, NoAccount, Remote};
+use wtscope_core::{Expected, Identity, Mismatch, Name, Remote};
 
 pub(crate) fn check(options: &Options) -> Result<ExitCode> {
     let root = root(options);
     let config = Config::load(&root, options)?;
     let identity = Identity::inspect(&root, config.timeout())?;
-    let mismatches = identity.mismatches(&Expected {
+    let expected = Expected {
         owner: options.expect_owner.clone(),
         email: options.expect_email.clone(),
-    });
+        gh_user: options.expect_gh_user.clone(),
+    };
+    let mismatches = identity.mismatches(&expected);
+    let warnings = warnings(&identity, &expected);
     output::print(&if options.json {
-        json(&identity, &mismatches)
+        json(&identity, &mismatches, warnings)
     } else {
-        text(&identity, &mismatches)
+        text(&identity, &mismatches, &warnings)
     });
     let is_ok = mismatches.is_empty();
     Ok(ExitCode::from(if is_ok { 0 } else { MISMATCH }))
 }
 
 /// What may lead to a surprise without being wrong.
-fn warnings(identity: &Identity) -> Vec<String> {
+fn warnings(identity: &Identity, expected: &Expected) -> Vec<String> {
     let mut out = Vec::new();
     for thing in &identity.overrides {
         out.push(match &thing.email {
@@ -54,19 +57,16 @@ fn warnings(identity: &Identity) -> Vec<String> {
         out.push("there is no remote named origin".to_owned());
     }
     for to in identity.destinations() {
-        out.extend(about_address(to));
+        out.extend(about_address(to, expected.gh_user.is_some()));
     }
-    let gh = match identity.gh_user {
-        Ok(_) => return out,
-        Err(NoAccount::NotInstalled) => "gh is not installed, so its account was not compared",
-        Err(NoAccount::LoggedOut) => "gh has no active account on github.com to compare",
-        Err(NoAccount::NoAnswer) => "gh did not answer, so its account was not compared",
-    };
-    out.push(gh.to_owned());
+    if let Err(why) = &identity.gh_user {
+        out.push(format!("{why}, so its account was not compared"));
+    }
     out
 }
 
-fn about_address(to: &Remote) -> Option<String> {
+/// `is_compared` says that the account of `gh` counts, whatever the address is.
+fn about_address(to: &Remote, is_compared: bool) -> Option<String> {
     let text = match (&to.url, &to.owner, &to.host) {
         (None, ..) => {
             "the address of origin is not shown, because it is unclear where a password in it would end"
@@ -76,7 +76,9 @@ fn about_address(to: &Remote) -> Option<String> {
         }
         (Some(_), None, _) => "the address of origin does not tell who owns the repository",
         // Without a dot, it is most likely from ~/.ssh/config.
-        (_, _, Some(host)) if !to.is_github() && !host.as_bytes().contains(&b'.') => {
+        (_, _, Some(host))
+            if !is_compared && !to.is_github() && !host.as_bytes().contains(&b'.') =>
+        {
             return Some(format!(
                 "{host} may be another name for github.com, but the account of gh was not compared"
             ));
@@ -90,7 +92,7 @@ fn show(name: Option<&Name>) -> String {
     name.map_or_else(|| "-".to_owned(), ToString::to_string)
 }
 
-fn text(identity: &Identity, mismatches: &[Mismatch]) -> String {
+fn text(identity: &Identity, mismatches: &[Mismatch], warnings: &[String]) -> String {
     let mut out = if mismatches.is_empty() {
         "ok\n".to_owned()
     } else {
@@ -119,11 +121,11 @@ fn text(identity: &Identity, mismatches: &[Mismatch]) -> String {
     rows.push(row("gh", gh_user, String::new()));
     out.push_str(&table(&rows));
     out.extend(mismatches.iter().map(|m| format!("! {m}\n")));
-    out.extend(warnings(identity).iter().map(|w| format!("warning {w}\n")));
+    out.extend(warnings.iter().map(|w| format!("warning {w}\n")));
     out
 }
 
-fn json(identity: &Identity, mismatches: &[Mismatch]) -> String {
+fn json(identity: &Identity, mismatches: &[Mismatch], warnings: Vec<String>) -> String {
     #[derive(Serialize)]
     struct Body {
         ok: bool,
@@ -183,7 +185,7 @@ fn json(identity: &Identity, mismatches: &[Mismatch]) -> String {
         local_credential_helper: identity.local_credential_helper,
         overrides: people.chain(tokens).collect(),
         mismatches: mismatches.iter().map(mismatch).collect(),
-        warnings: warnings(identity),
+        warnings,
     };
     render("identity", body)
 }

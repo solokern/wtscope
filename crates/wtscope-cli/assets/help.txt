@@ -17,7 +17,9 @@ Options
   --current            overlaps: only those of the current worktree
   --fail-on-overlap    overlaps: exit with 1 if there are any, with 2 if that cannot be told
   --head <ref>         merge-check: the commit to merge (HEAD)
-  --expect-owner <name>, --expect-email <address>    identity: exit with 1 if it is another one
+  --expect-owner <name>, --expect-email <address>, --expect-gh-user <name>
+                       identity: exit with 1 if it is another one. In a repository of an
+                       organization, name the account of gh, which is never the owner
   --days <n>           stale: keep what was used in the last n days (0)
   --host <name>        init: claude, codex, cursor or skill
   -h, --help   -V, --version

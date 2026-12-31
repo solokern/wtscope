@@ -271,6 +271,25 @@ fn branches_that_nobody_committed_to_may_be_in_use() {
     assert_eq!(verdict(&found, "done"), "safe_to_remove");
 }
 
+/// The README promises both for a bare repository, where Git does not record that a branch is new.
+#[test]
+fn a_new_branch_of_a_bare_repository_can_be_kept() {
+    let s = Sandbox::new();
+    s.git("", &["clone", "-q", "--bare", "repo", "bare.git"]);
+    let add = |name: &str| {
+        let folder = format!("../{name}");
+        let args = ["worktree", "add", "-q", "-b", name, &folder, "main"];
+        s.git("bare.git", &args);
+    };
+    add("fresh");
+    let found = s.json_in("bare.git", &["stale", "--days", "1"]);
+    assert_eq!(verdict(&found, "fresh"), "recent");
+    s.git("bare.git", &["config", "core.logAllRefUpdates", "true"]);
+    add("fresher");
+    let found = s.json_in("bare.git", &["stale"]);
+    assert_eq!(verdict(&found, "fresher"), "no_commits_yet");
+}
+
 #[test]
 fn a_detached_worktree_is_judged_by_its_commit() {
     let s = Sandbox::new();
@@ -290,21 +309,22 @@ fn a_detached_worktree_is_judged_by_its_commit() {
     assert_eq!(entry(&found, "merged")["commands"], want);
 }
 
+/// Makes it look as if these files of a worktree were written ten days ago.
+fn ten_days_ago(s: &Sandbox, worktree: &str, files: &[&str]) {
+    let state = s.path("repo/.git/worktrees").join(worktree);
+    let long_ago = SystemTime::now() - Duration::from_secs(10 * 24 * 60 * 60 + 60);
+    for file in files {
+        let file = File::options().append(true).open(state.join(file));
+        file.unwrap().set_modified(long_ago).unwrap();
+    }
+}
+
 #[test]
 fn the_age_counts_from_the_last_move_of_head() {
     let s = Sandbox::new();
     merged_worktree(&s, "old");
     merged_worktree(&s, "young");
-    let state = s.path("repo/.git/worktrees/old");
-    let long_ago = SystemTime::now() - Duration::from_secs(10 * 24 * 60 * 60 + 60);
-    for file in ["HEAD", "logs/HEAD"] {
-        File::options()
-            .append(true)
-            .open(state.join(file))
-            .unwrap()
-            .set_modified(long_ago)
-            .unwrap();
-    }
+    ten_days_ago(&s, "old", &["HEAD", "logs/HEAD"]);
     let found = s.json(&["stale", "--days", "10"]);
     assert_eq!(verdict(&found, "old"), "safe_to_remove");
     assert_eq!(entry(&found, "old")["idle_days"], 10);
@@ -415,20 +435,36 @@ fn without_a_base_there_is_no_verdict() {
     assert!(message.contains("--base"), "{message}");
 }
 
-#[test]
-fn the_newer_format_for_branches_works_as_well() {
+/// A repository in the newer format for branches. `None` for Git before 2.45.
+fn with_reftable() -> Option<Sandbox> {
     let s = Sandbox::empty();
     s.write("repo/a.txt", "a");
     let mut init = s.git_command("repo");
-    if !init
-        .args(["init", "-q", "--ref-format=reftable"])
-        .output()
-        .unwrap()
-        .status
-        .success()
-    {
-        return; // Git before 2.45
-    }
+    init.args(["init", "-q", "--ref-format=reftable"]);
+    init.output().unwrap().status.success().then_some(s)
+}
+
+#[test]
+fn a_commit_in_the_newer_format_counts_as_use() {
+    let Some(s) = with_reftable() else { return };
+    s.commit("repo", "first");
+    merged_worktree(&s, "busy");
+    // There, `HEAD` is a file that never changes, and `logs` does not exist.
+    ten_days_ago(&s, "busy", &["HEAD", "reftable/tables.list"]);
+    let found = s.json(&["stale", "--days", "5"]);
+    assert_eq!(verdict(&found, "busy"), "safe_to_remove");
+    assert_eq!(entry(&found, "busy")["idle_days"], 10);
+    s.write("busy/more.txt", "more");
+    s.commit("busy", "more");
+    merge(&s, "busy");
+    let found = s.json(&["stale", "--days", "5"]);
+    assert_eq!(entry(&found, "busy")["idle_days"], 0);
+    assert_eq!(verdict(&found, "busy"), "recent");
+}
+
+#[test]
+fn the_newer_format_for_branches_works_as_well() {
+    let Some(s) = with_reftable() else { return };
     // `git log` can be told to check signatures, and would run this program. It reads all of its
     // input, because Git gives up on one that ends before that.
     let sprung = s.path("sprung");

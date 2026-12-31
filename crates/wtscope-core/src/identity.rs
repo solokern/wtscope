@@ -63,6 +63,9 @@ pub struct Expected {
     pub owner: Option<String>,
     /// The address in every commit.
     pub email: Option<String>,
+    /// The account of `gh`. It takes the place of the owner, which is somebody else in a repository
+    /// of an organization. An unknown account is then a mismatch.
+    pub gh_user: Option<String>,
 }
 
 /// A reason not to commit or push.
@@ -94,6 +97,13 @@ pub enum Mismatch {
         user: Name,
         /// The owner of the repository.
         owner: Name,
+    },
+    /// `gh` does not work for the expected account.
+    Account {
+        /// The account of `gh`, or why there is none.
+        found: std::result::Result<Name, NoAccount>,
+        /// The account that was expected.
+        expected: String,
     },
 }
 
@@ -174,7 +184,8 @@ impl Identity {
     /// Every reason not to commit or push. Empty if all is well.
     ///
     /// The owner of a repository on GitHub has to be the account of `gh`, unless that is unknown.
-    /// For a repository of an organization, that is never the case.
+    /// For a repository of an organization, that is never the case, so name the account in
+    /// [`Expected::gh_user`]. Then only that one will do, wherever the repository is.
     #[must_use]
     pub fn mismatches(&self, expected: &Expected) -> Vec<Mismatch> {
         let mut found = Vec::new();
@@ -217,7 +228,15 @@ impl Identity {
                 expected: want.clone(),
             }));
         }
-        if let Ok(user) = &self.gh_user {
+        if let Some(want) = &expected.gh_user {
+            let is_it = |user: &Name| same(user.as_bytes(), want.as_bytes());
+            if !self.gh_user.as_ref().is_ok_and(is_it) {
+                found.push(Mismatch::Account {
+                    found: self.gh_user.clone(),
+                    expected: want.clone(),
+                });
+            }
+        } else if let Ok(user) = &self.gh_user {
             let on_github = self.destinations().filter(|to| to.is_github());
             let owners = on_github.filter_map(|to| to.owner.as_ref());
             let wrong = owners.filter(|owner| !same(owner.as_bytes(), user.as_bytes()));
@@ -251,7 +270,7 @@ impl Mismatch {
             Self::NoEmail => "no_email",
             Self::Email { .. } => "email",
             Self::Owner { .. } => "owner",
-            Self::GhUser { .. } => "gh_user",
+            Self::GhUser { .. } | Self::Account { .. } => "gh_user",
         }
     }
 }
@@ -278,6 +297,13 @@ impl fmt::Display for Mismatch {
                     f,
                     "gh is logged in as {user}, but origin belongs to {owner}"
                 )
+            }
+            Self::Account { found, expected } => {
+                let expected = Name::from(&**expected);
+                match found {
+                    Ok(user) => write!(f, "gh is logged in as {user}, not as {expected}"),
+                    Err(why) => write!(f, "{why}, expected {expected}"),
+                }
             }
         }
     }
@@ -348,6 +374,7 @@ mod tests {
         let expected = Expected {
             owner: owner.map(str::to_owned),
             email: email.map(str::to_owned),
+            gh_user: None,
         };
         let found = identity.mismatches(&expected);
         let names: Vec<_> = found.iter().map(Mismatch::name).collect();
@@ -365,6 +392,41 @@ mod tests {
         assert_eq!(names(&who, None, None), "");
         let elsewhere = identity("https://gitlab.com/acme/shop", "octocat");
         assert_eq!(names(&elsewhere, None, None), "");
+    }
+
+    #[test]
+    fn an_expected_account_takes_the_place_of_the_owner() {
+        let messages = |who: &Identity, account: &str| {
+            let found = who.mismatches(&Expected {
+                owner: Some("acme-org".into()),
+                gh_user: Some(account.into()),
+                ..Expected::default()
+            });
+            let codes = found.iter().map(|m| format!("{}: {m}", m.name()));
+            codes.collect::<Vec<_>>().join("\n")
+        };
+        let mut who = identity("https://github.com/acme-org/shop", "Alice");
+        assert_eq!(messages(&who, "alice"), "");
+        let want = "gh_user: gh is logged in as Alice, not as bob";
+        assert_eq!(messages(&who, "bob"), want);
+        // Not even the owner will do, and it does not matter where the repository is.
+        who.gh_user = Ok("acme-org".into());
+        let want = "gh_user: gh is logged in as acme-org, not as alice";
+        assert_eq!(messages(&who, "alice"), want);
+        who.origin = Some(Remote::parse(b"https://gitlab.com/acme-org/shop"));
+        assert_eq!(messages(&who, "alice"), want);
+        for (why, want) in [
+            (NoAccount::NotInstalled, "gh is not installed"),
+            (
+                NoAccount::LoggedOut,
+                "gh has no active account on github.com",
+            ),
+            (NoAccount::NoAnswer, "gh did not answer"),
+        ] {
+            who.gh_user = Err(why);
+            let want = format!("gh_user: {want}, expected alice");
+            assert_eq!(messages(&who, "alice"), want);
+        }
     }
 
     #[test]

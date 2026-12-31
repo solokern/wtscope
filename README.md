@@ -90,7 +90,7 @@ Other agents may be working in sibling worktrees of this repository. `wtscope` s
 - Before you edit: `wtscope overlaps src/auth.rs` tells who else has changed that file. Folders work too.
 - Before you commit or merge: `wtscope overlaps --current --fail-on-overlap`. Exit code 0 means no overlap, 1 means overlap, and 2 means that something could not be inspected, which is not a 0.
 - Before you merge: `wtscope merge-check --base main` tells whether `HEAD` merges into `main` without a conflict, and lists the files that do not. Exit code 0 means clean, and 1 means conflict. Only commits count.
-- Before the first commit and before a push: `wtscope identity` shows the name, the address and the GitHub account that will be used. Exit code 1 means that something is wrong, and the lines with a `!` say what. An organization is never the account of `gh`, so in its repositories, ask the user once whether that account is right.
+- Before the first commit and before a push: `wtscope identity` shows the name, the address and the GitHub account that will be used. Exit code 1 means that something is wrong, and the lines with a `!` say what. An organization is never the account of `gh`, so in its repositories, ask the user once which account is right, and add `--expect-gh-user <account>` from then on.
 - On an overlap, do not overwrite the other version. Pick another task, or read the file in the worktree whose path is printed, and tell the user.
 - To clean up: `wtscope stale` prints commands for worktrees that are safe to remove. Ask the user before you run them. Never add `--force`.
 - `--json` prints one object, described by `wtscope --schema`. Trust a count only if `complete` is `true`.
@@ -152,6 +152,7 @@ wtscope --schema                     JSON Schema of the --json output
 | `--head <ref>` | `merge-check` | The branch or commit to merge | `HEAD` |
 | `--expect-owner <name>` | `identity` | Who has to own `origin` | anybody |
 | `--expect-email <address>` | `identity` | The address that has to be in every commit | any |
+| `--expect-gh-user <name>` | `identity` | The account that `gh` has to use, for repositories of an organization | the owner, on GitHub |
 | `--host <name>` | `init` | `claude`, `codex`, `cursor` or `skill` | plain text |
 | `--days <n>` | `stale` | Keep what was used in the last `n` days | 0 |
 
@@ -218,11 +219,18 @@ gh      robin-example
 The exit code is 1 if one of these is true:
 
 - `user.name` or `user.email` is not set.
-- `origin` is on GitHub, and `gh` is logged in to another account than its owner. If the owner is an organization, that is always so. `mismatches` in JSON has a `code` for each reason, so that a script can accept `gh_user` there.
+- `origin` is on GitHub, and `gh` is logged in to another account than its owner.
+- With `--expect-gh-user`, that rule is replaced: `gh` has to be logged in to exactly this account, whoever owns `origin`. If `gh` is missing, logged out or silent, that is a mismatch too.
 - `origin` does not belong to `--expect-owner`. If pushes go somewhere else, those owners count.
 - An address that would end up in a commit is not `--expect-email`. `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL`, `author.email` and `committer.email` count as well, because they beat `user.email`.
 
-Without `gh`, or if it is logged out or does not answer within ten seconds, `gh_user` is `null` and there is a warning, but no mismatch. Passwords and tokens are never printed, not even if they are part of the address of `origin`. Which SSH key a push will use is not checked.
+Nobody can log in as an organization. So in its repositories, say which account is the right one:
+
+```sh
+wtscope identity --expect-owner acme-org --expect-gh-user alice
+```
+
+Without `--expect-gh-user`, an unknown account is only a warning: if `gh` is missing, logged out or does not answer within ten seconds, `gh_user` is `null`. `mismatches` in JSON has a `code` for each reason. Passwords and tokens are never printed, not even if they are part of the address of `origin`. Which SSH key a push will use is not checked.
 
 ### Which worktrees are safe to remove?
 
@@ -246,6 +254,8 @@ Without `gh`, or if it is logged out or does not answer within ten seconds, `gh_
 | `recent` | Used within `--days` |
 
 The commands always have a `--` before the name, and `git branch -d` and `git worktree remove` check once more. A branch named `--force` stays a name.
+
+**Worktrees of a bare repository:** pass `--days`, for example `wtscope stale --days 1`, or set `stale_days` in [your own file](#configuration). `core.logAllRefUpdates` is `false` in a bare repository unless you set it, so Git does not record there that a branch is new. `no_commits_yet` can then not be told from merged, and a worktree in which an agent has just started looks safe to remove. `git config core.logAllRefUpdates true` fixes that for all branches that you create afterwards.
 
 ### JSON
 

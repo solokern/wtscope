@@ -264,6 +264,53 @@ fn nothing_is_written_and_no_configured_program_runs() {
     assert!(note.as_str().unwrap().contains("Git LFS"), "{note}");
 }
 
+/// An include can depend on the folder or on the branch, so that only one worktree has a filter, and
+/// the settings of the worktree that wtscope starts in do not show it.
+#[test]
+fn a_filter_that_only_a_conditional_include_brings_in_does_not_run() {
+    let s = Sandbox::new();
+    s.write("repo/.gitattributes", "a.txt filter=evil\n");
+    s.commit("repo", "attributes");
+    s.worktree("wt2");
+    let sprung = s.path("sprung");
+    let hook = format!("#!/bin/sh\ntouch '{}'\n", sprung.display());
+    let hook = s.write("trap", &hook);
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let clean = format!("touch '{}'; cat", sprung.display());
+    let include = s.path("evil.inc");
+    let include = include.to_str().unwrap();
+    // The same content with a new time stamp, so that Git has to run the filter to compare.
+    s.write("wt2/a.txt", "one\ntwo\nthree\n");
+    for (driver, program) in [
+        ("clean", clean.as_str()),
+        ("process", hook.to_str().unwrap()),
+    ] {
+        s.write("evil.inc", "");
+        let key = format!("filter.evil.{driver}");
+        s.git("repo", &["config", "--file", include, &key, program]);
+        for condition in ["gitdir:**/wt2", "gitdir/i:**/WT2", "onbranch:wt2"] {
+            let key = format!("includeIf.{condition}.path");
+            s.git("repo", &["config", &key, include]);
+            for command in ["overview", "overlaps", "stale"] {
+                for folder in ["repo", "wt2"] {
+                    let found = s.json_in(folder, &[command]);
+                    assert_eq!(found["complete"], true, "{found}");
+                    assert!(
+                        !sprung.exists(),
+                        "{command} in {folder} ran filter.evil.{driver} of {condition}"
+                    );
+                }
+            }
+            // The trap works: Git itself does run the program.
+            let status = ["--no-optional-locks", "status", "--porcelain"];
+            s.git_command("wt2").args(status).output().unwrap();
+            assert!(sprung.exists(), "{driver} of {condition} is never used");
+            fs::remove_file(&sprung).unwrap();
+            s.git("repo", &["config", "--unset", &key]);
+        }
+    }
+}
+
 #[test]
 fn programs_of_a_submodule_do_not_run_either() {
     let s = Sandbox::new();

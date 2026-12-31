@@ -37,8 +37,9 @@ const KEPT: [&str; 4] = [
     "GIT_EXEC_PATH",
 ];
 
-/// Drivers that run a program on the content of a file, and includes that depend on the branch.
-const FILTERS: &str = r"^(filter\..*\.(clean|process|required)|includeif\.onbranch:.*)$";
+/// Drivers that run a program on the content of a file, and includes with any condition. Whether
+/// `gitdir:`, `onbranch:` or one that a later Git adds holds can differ from worktree to worktree.
+const FILTERS: &str = r"^(filter\..*\.(clean|process|required)|includeif\..*)$";
 
 /// A Git program and the limits for each of its runs.
 #[derive(Clone, Debug)]
@@ -55,7 +56,7 @@ pub(crate) struct Git {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Filters {
     off: Vec<OsString>,
-    /// Another branch may bring in different ones.
+    /// Another worktree may have different ones, because an include has a condition.
     pub(crate) vary: bool,
 }
 
@@ -263,7 +264,15 @@ mod tests {
         assert_eq!(filters.off, want);
         assert!(filters.any() && !filters.vary);
         assert!(!parse_filters(b"").unwrap().any());
-        assert!(parse_filters(b"includeif.onbranch:x.path\0").unwrap().vary);
+        for condition in [
+            "onbranch:x",
+            "gitdir:**/x",
+            "gitdir/i:~/X/",
+            "hasconfig:remote.*.url:x",
+        ] {
+            let key = format!("includeif.{condition}.path\0");
+            assert!(parse_filters(key.as_bytes()).unwrap().vary, "{condition}");
+        }
         assert!(parse_filters(b"filter.a=b.clean\0").is_err());
     }
 

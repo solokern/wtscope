@@ -153,6 +153,66 @@ fn an_unknown_account_is_null_and_not_a_mismatch() {
 }
 
 #[test]
+fn a_repository_of_an_organization_names_its_account() {
+    let s = sandbox();
+    let url = "https://github.com/acme-org/shop.git";
+    s.git("repo", &["remote", "set-url", "origin", url]);
+    let expected = ["--expect-owner", "acme-org", "--expect-gh-user", "alice"];
+    let check_as_alice = |more: &dyn Fn(&mut Command)| check(&s, &expected, more);
+    for user in ["alice", "Alice"] {
+        log_in(&s, user);
+        let (code, found) = check_as_alice(&|_| {});
+        assert_eq!((code, codes(&found)), (0, vec![]), "{found}");
+        assert_eq!(found["warnings"], json!([]));
+    }
+    // Without the flag, nobody can be the organization.
+    let (code, found) = check(&s, &["--expect-owner", "acme-org"], |_| {});
+    assert_eq!((code, codes(&found)), (1, vec!["gh_user"]));
+    // It does not replace the check of the owner.
+    let args = ["--expect-owner", "acme", "--expect-gh-user", "alice"];
+    let (code, found) = check(&s, &args, |_| {});
+    assert_eq!((code, codes(&found)), (1, vec!["owner"]));
+
+    let is_wrong = |more: &dyn Fn(&mut Command), why: &str| {
+        let (code, found) = check_as_alice(more);
+        assert_eq!((code, codes(&found)), (1, vec!["gh_user"]), "{found}");
+        assert_eq!(found["mismatches"][0]["message"], why);
+    };
+    for user in ["bob", "acme-org", "alice-2"] {
+        log_in(&s, user);
+        let why = format!("gh is logged in as {user}, not as alice");
+        is_wrong(&|_| {}, &why);
+    }
+    // An answer is expected, so none is not good enough.
+    std::fs::remove_file(s.path("gh.txt")).unwrap();
+    let why = "gh has no active account on github.com, expected alice";
+    is_wrong(&|_| {}, why);
+    s.write("gh-floods", "");
+    is_wrong(&|_| {}, "gh did not answer, expected alice");
+    let without_gh = |wtscope: &mut Command| {
+        wtscope
+            .env("PATH", programs("other-git"))
+            .env("REAL_GIT", real_git());
+    };
+    is_wrong(&without_gh, "gh is not installed, expected alice");
+}
+
+#[test]
+fn an_expected_account_counts_wherever_the_repository_is() {
+    let s = sandbox();
+    // The first may be GitHub under another name. Now it does not matter.
+    for url in ["git@work:acme/shop.git", "git@gitlab.com:acme/shop.git"] {
+        s.git("repo", &["remote", "set-url", "origin", url]);
+        let (code, found) = check(&s, &["--expect-gh-user", "acme"], |_| {});
+        assert_eq!((code, &found["warnings"]), (0, &json!([])), "{url}");
+        let (code, found) = check(&s, &["--expect-gh-user", "x\u{1b}[31m"], |_| {});
+        assert_eq!((code, codes(&found)), (1, vec!["gh_user"]), "{url}");
+        let message = &found["mismatches"][0]["message"];
+        assert_eq!(message, "gh is logged in as acme, not as x\u{fffd}");
+    }
+}
+
+#[test]
 fn no_part_of_a_password_is_printed() {
     let s = sandbox();
     // With a `~` for the `@`, so that no scanner takes these for real ones.

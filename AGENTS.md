@@ -22,7 +22,7 @@ All but the last must pass before a commit.
 - `stale` errs on the side of keeping. A new reason to keep a worktree is fine, a new way to call one safe needs a test that tries to lose data.
 - Whatever comes out of a repository is a `Name`. It reaches the output only through `Display`, which removes control characters, and it goes behind a `--` in a command.
 - A new key in `.wtscope.toml` is a security decision. See the security floor in [SECURITY.md](SECURITY.md).
-- One Git process per worktree, and a fixed number for the repository. More than that needs a measurement.
+- One Git process per worktree, and a fixed number for the repository. More than that needs a measurement. A second one lists the filters where a `config.worktree` or an `includeIf` may add some. Never skip it: a filter that is not listed runs.
 - `wtscope-core` never prints, never exits and never panics. No `unsafe` anywhere.
 - At most 500 lines per file.
 

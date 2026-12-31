@@ -5,7 +5,7 @@ use crate::{
     git::MAX_OUTPUT,
     process::{self, Limits},
 };
-use std::{process::Command, time::Duration};
+use std::{fmt, process::Command, time::Duration};
 
 /// `gh` asks GitHub whether its tokens are still good. Without a network, that must not take long.
 const MAX_TIME: Duration = Duration::from_secs(10);
@@ -19,6 +19,16 @@ pub enum NoAccount {
     LoggedOut,
     /// It could not be run, or took too long.
     NoAnswer,
+}
+
+impl fmt::Display for NoAccount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotInstalled => "gh is not installed",
+            Self::LoggedOut => "gh has no active account on github.com",
+            Self::NoAnswer => "gh did not answer",
+        })
+    }
 }
 
 /// The active account on github.com. Of all that `gh` prints, only this name is kept.

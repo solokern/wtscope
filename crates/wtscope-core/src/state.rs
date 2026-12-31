@@ -115,9 +115,10 @@ pub(crate) fn operation(git_dir: &Path) -> Option<(Operation, Option<Name>)> {
 
 /// When `HEAD` of this worktree last moved: a commit, a checkout, a reset.
 ///
-/// The index is left out, because every `git status` in an editor may touch it.
+/// The index is left out, because every `git status` in an editor may touch it. In the newer format
+/// for branches, `HEAD` never changes, and each move rewrites the list of tables.
 pub(crate) fn last_move(git_dir: &Path) -> Option<SystemTime> {
-    ["logs/HEAD", "HEAD"]
+    ["logs/HEAD", "HEAD", "reftable/tables.list"]
         .iter()
         .filter_map(|name| fs::metadata(git_dir.join(name)).ok()?.modified().ok())
         .max()

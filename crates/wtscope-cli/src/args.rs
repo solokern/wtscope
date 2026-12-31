@@ -41,6 +41,7 @@ pub(crate) struct Options {
     pub(crate) head: Option<String>,
     pub(crate) expect_owner: Option<String>,
     pub(crate) expect_email: Option<String>,
+    pub(crate) expect_gh_user: Option<String>,
     pub(crate) host: Option<Host>,
     pub(crate) json: bool,
 }
@@ -72,7 +73,13 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Command> {
         ),
         Some("identity") => with_options(
             args,
-            &["--root", "--expect-owner", "--expect-email", "--json"],
+            &[
+                "--root",
+                "--expect-owner",
+                "--expect-email",
+                "--expect-gh-user",
+                "--json",
+            ],
             Command::Identity,
         ),
         Some("config") => with_options(args, &["--show", "--root", "--json"], Command::Config),
@@ -190,6 +197,7 @@ impl Options {
             "--head" => self.head = Some(text),
             "--expect-owner" => self.expect_owner = Some(text),
             "--expect-email" => self.expect_email = Some(text),
+            "--expect-gh-user" => self.expect_gh_user = Some(text),
             _ => self.base = Some(text),
         }
         Ok(())
@@ -265,9 +273,11 @@ mod tests {
         let want = Command::Identity(Options {
             expect_owner: Some("a".into()),
             expect_email: Some("b".into()),
+            expect_gh_user: Some("c".into()),
             ..Options::default()
         });
-        assert_eq!(read("identity --expect-email=b --expect-owner a"), Ok(want));
+        let line = "identity --expect-email=b --expect-gh-user c --expect-owner a";
+        assert_eq!(read(line), Ok(want));
         let want = Command::Init(Options {
             host: Some(Host::Cursor),
             json: true,
@@ -313,6 +323,9 @@ mod tests {
             ("identity --base main", "unexpected"),
             ("identity --expect-owner", "needs a value"),
             ("identity --expect-email=", "needs a value"),
+            ("identity --expect-gh-user", "needs a value"),
+            ("identity --expect-gh-user=", "needs a value"),
+            ("overview --expect-gh-user x", "unexpected"),
             ("init claude", "unexpected"),
             ("init --host emacs", "claude, codex, cursor or skill"),
         ] {

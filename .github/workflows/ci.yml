@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -21,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # Not `macos-latest`: its arm64 runners can keep a job in the queue until it times out.
+        os: [macos-15-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -61,6 +62,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install && rustup target add x86_64-unknown-linux-musl
+      - name: Clippy (pedantic)
+        run: cargo clippy --workspace --all-targets --locked --target x86_64-unknown-linux-musl -- -D warnings
       - run: cargo test --workspace --locked --target x86_64-unknown-linux-musl
       - name: The program needs no shared library
         run: |

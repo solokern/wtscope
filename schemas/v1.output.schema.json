@@ -198,7 +198,7 @@
             "required": ["code", "message"],
             "properties": {
               "code": {
-                "description": "no_name, no_email: not set. email, owner: not the expected one. gh_user: gh works for somebody else than the owner of the repository on GitHub, which is always so for an organization.",
+                "description": "no_name, no_email: not set. email, owner: not the expected one. gh_user: with --expect-gh-user, gh works for somebody else or its account is unknown. Without it, gh works for somebody else than the owner of the repository on GitHub, which is always so for an organization.",
                 "enum": ["no_name", "no_email", "email", "owner", "gh_user"]
               },
               "message": { "type": "string" }

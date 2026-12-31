@@ -13,9 +13,9 @@ First release.
 - `--fail-on-overlap` makes it a gate: 1 for an overlap, 2 if something could not be inspected.
 - `wtscope stale` gives a verdict on every linked worktree and prints the commands for those that are safe to remove. It never runs them.
 - `wtscope merge-check --base <ref>` tells whether a commit merges without a conflict, and lists the files that do not. It needs no checkout, adds nothing to the repository and runs no merge driver.
-- `wtscope identity` shows the name, the address and the GitHub account that a commit and a push would use, and exits with 1 on a mismatch. It never prints a password or a token.
+- `wtscope identity` shows the name, the address and the GitHub account that a commit and a push would use, and exits with 1 on a mismatch. `--expect-gh-user` names the account for repositories of an organization. It never prints a password or a token.
 - `wtscope init` prints a short snippet for Claude Code, Codex, Cursor or a `SKILL.md`.
 - Squash-merged branches are recognized. They do not count as an overlap, and `stale` asks for a review instead of calling them unmerged.
 - `--json` with a versioned schema, printed by `wtscope --schema`.
-- `wtscope agent-guide` prints a snippet for `AGENTS.md`, `CLAUDE.md` or `.cursorrules`.
+- `wtscope agent-guide` prints a snippet for `AGENTS.md`, `CLAUDE.md` or `.cursor/rules/wtscope.mdc`.
 - Settings in your own file and in `.wtscope.toml`, with a security floor that a repository cannot lower.

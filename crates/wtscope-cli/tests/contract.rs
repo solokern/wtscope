@@ -153,6 +153,7 @@ fn every_kind_of_output_follows_the_schema() {
         &["merge-check"],
         &["identity"],
         &["identity", "--expect-owner", "x", "--expect-email", "x"],
+        &["identity", "--expect-gh-user", "x"],
         &["config", "--show"],
         &["init"],
         &["init", "--host", "claude"],
@@ -316,14 +317,17 @@ fn documents_quote_the_real_output() {
         "--head",
         "--expect-owner",
         "--expect-email",
+        "--expect-gh-user",
         "--host",
         "--schema",
     ] {
         assert!(help.contains(flag) && readme.contains(flag), "{flag}");
     }
-    for command in ["merge-check --base", "identity"] {
+    for command in ["merge-check --base", "identity", "--expect-gh-user"] {
         assert!(guide.contains(command), "agent-guide.md: {command}");
     }
+    let init = s.run_in("", &["init"]).out;
+    assert!(init.contains("--expect-gh-user") && llms.contains("--expect-gh-user"));
     for host in ["claude", "codex", "cursor", "skill"] {
         assert!(readme.contains(&format!("| `{host}` |")), "{host}");
     }
