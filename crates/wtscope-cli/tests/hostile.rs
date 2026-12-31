@@ -2,9 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
 mod common;
-use common::{Sandbox, entry};
+use common::{Sandbox, changes, entry, snapshot};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, os::unix::ffi::OsStrExt, path::Path, time::SystemTime};
+use std::fs;
 
 /// A merged branch with a name that Git's own commands would refuse to create.
 fn hostile_branch(s: &Sandbox, folder: &str, branch: &str) {
@@ -162,6 +162,7 @@ fn a_name_that_cannot_be_shown_gets_no_command() {
 #[test]
 #[cfg(target_os = "linux")]
 fn names_that_are_not_text_are_told_apart() {
+    use std::os::unix::ffi::OsStrExt;
     let s = Sandbox::new();
     for (name, file) in [("one", b"x\xff"), ("two", b"x\xfe")] {
         let path = s.worktree(name).join(std::ffi::OsStr::from_bytes(file));
@@ -176,26 +177,6 @@ fn names_that_are_not_text_are_told_apart() {
     .unwrap();
     let found = s.json(&["overlaps"]);
     assert_eq!(found["overlaps"][0]["file"], "x\u{fffd}");
-}
-
-type Snapshot = BTreeMap<Vec<u8>, (SystemTime, u64, Vec<u8>)>;
-
-/// Every file and folder with its time, its size and its content.
-fn snapshot(folder: &Path, into: &mut Snapshot) {
-    for entry in fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        let meta = path.symlink_metadata().unwrap();
-        let content = if meta.is_file() {
-            fs::read(&path).unwrap()
-        } else {
-            Vec::new()
-        };
-        let key = path.as_os_str().as_bytes().to_vec();
-        into.insert(key, (meta.modified().unwrap(), meta.len(), content));
-        if meta.is_dir() {
-            snapshot(&path, into);
-        }
-    }
 }
 
 /// Settings that make `git status` run programs, all of which leave a file behind.
@@ -257,15 +238,16 @@ fn nothing_is_written_and_no_configured_program_runs() {
     s.write("two/a.txt", "changed");
     let _ = fs::remove_file(s.path("sprung"));
 
-    let mut before = Snapshot::new();
-    snapshot(&s.0, &mut before);
+    let before = snapshot(&s.0);
     for args in [
         &["overview"][..],
         &["overlaps", "--fail-on-overlap"],
         &["overlaps", "--current"],
         &["overlaps", "src"],
         &["stale", "--days", "1"],
+        &["identity"],
         &["config", "--show"],
+        &["init"],
         &["agent-guide"],
     ] {
         for folder in ["repo", "one", "two"] {
@@ -277,17 +259,7 @@ fn nothing_is_written_and_no_configured_program_runs() {
             );
         }
     }
-    let mut after = Snapshot::new();
-    snapshot(&s.0, &mut after);
-    let changed: Vec<_> = after
-        .iter()
-        .filter(|(path, state)| before.get(*path) != Some(state))
-        .map(|(path, _)| String::from_utf8_lossy(path))
-        .collect();
-    assert!(
-        changed.is_empty() && before.len() == after.len(),
-        "changed: {changed:?}"
-    );
+    assert_eq!(changes(&before, &snapshot(&s.0)), [""; 0]);
     let note = &s.json(&["overlaps"])["notes"][0];
     assert!(note.as_str().unwrap().contains("Git LFS"), "{note}");
 }

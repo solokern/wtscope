@@ -30,7 +30,7 @@ impl Default for BaseChoice {
     }
 }
 
-/// The base that was found.
+/// A revision and the commit that it stood for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Base {
     /// The revision, such as `origin/main`.
@@ -47,7 +47,8 @@ pub(crate) fn resolve(git: &Git, dir: &Path, choice: &BaseChoice) -> Result<Opti
     }
 }
 
-fn exactly(git: &Git, dir: &Path, name: &str) -> Result<Base> {
+/// Any revision that Git understands, as long as it is a commit.
+pub(crate) fn exactly(git: &Git, dir: &Path, name: &str) -> Result<Base> {
     let commit = format!("{name}^{{commit}}");
     let args = [
         "rev-parse",

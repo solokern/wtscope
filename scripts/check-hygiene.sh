@@ -33,11 +33,12 @@ forbid() {
     if [ -n "${3-}" ]; then found=$(printf '%s\n' "$found" | grep -vE -e "$3" || true); fi
     [ -z "$found" ] || fail "$1" "$found"
 }
-# The exceptions below are in the release workflow that `dist generate` writes.
+# `linuxbrew` and `axo.dev` are in the release workflow that `dist generate` writes, and `git@` is how
+# everybody logs in to these two servers.
 forbid "home folder of a real user" '/(Users|home)/[A-Za-z0-9._-]+' ':/home/linuxbrew$'
 forbid "temporary folder of a real machine" '/var/folders/[a-z0-9]|/private/(tmp|var)/[a-z]'
 forbid "email address" '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' \
-    '(@example\.com|:375925959\+solokern@users\.noreply\.github\.com|:admin\+bot@axo\.dev)$'
+    '(@example\.com|:git@(ssh\.)?git(hub|lab)\.com|:375925959\+solokern@users\.noreply\.github\.com|:admin\+bot@axo\.dev)$'
 forbid "credential" \
     '-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[pousr]_|github_pat_|AKIA|xox[abp]-)[A-Za-z0-9_-]{16,}'
 if [ -n "${PRIVATE_TERMS-}" ]; then

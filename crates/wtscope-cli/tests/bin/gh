@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for the GitHub program, so that no test asks the real one. It prints $HOME/gh.txt.
+# Without that file, nobody is logged in.
+if [ "$*" != "auth status --hostname github.com" ]; then
+    echo "$*" > "$HOME/gh-misused"
+    exit 9
+fi
+[ ! -e "$HOME/gh-floods" ] || exec yes
+[ -e "$HOME/gh.txt" ] || exit 1
+exec cat "$HOME/gh.txt"

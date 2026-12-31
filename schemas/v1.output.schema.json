@@ -7,13 +7,20 @@
   "required": ["schema_version", "kind"],
   "properties": {
     "schema_version": { "const": 1 },
-    "kind": { "enum": ["overview", "overlaps", "stale", "config", "error"] }
+    "kind": {
+      "enum": [
+        "overview", "overlaps", "stale", "merge-check", "identity", "config", "init", "error"
+      ]
+    }
   },
   "oneOf": [
     { "$ref": "#/$defs/overview" },
     { "$ref": "#/$defs/overlaps" },
     { "$ref": "#/$defs/stale" },
+    { "$ref": "#/$defs/merge-check" },
+    { "$ref": "#/$defs/identity" },
     { "$ref": "#/$defs/config" },
+    { "$ref": "#/$defs/init" },
     { "$ref": "#/$defs/error" }
   ],
   "$defs": {
@@ -92,6 +99,134 @@
         "notes": { "$ref": "#/$defs/notes" }
       }
     },
+    "merge-check": {
+      "description": "From `wtscope merge-check`. Only commits count, not what is uncommitted.",
+      "type": "object",
+      "required": [
+        "kind", "clean", "base", "head", "merge_base", "conflict_count", "conflicts", "notes"
+      ],
+      "properties": {
+        "kind": { "const": "merge-check" },
+        "clean": {
+          "description": "Git can merge `head` into `base` alone. The exit code is 0 if true and 1 if false. Do not derive it from `conflict_count`: two sides that move a folder to different places are a conflict without a file.",
+          "type": "boolean"
+        },
+        "base": { "$ref": "#/$defs/revision" },
+        "head": { "$ref": "#/$defs/revision" },
+        "merge_base": {
+          "description": "The full id of the best common ancestor.",
+          "type": "string"
+        },
+        "conflict_count": { "type": "integer", "minimum": 0 },
+        "conflicts": {
+          "description": "Every file with a conflict, relative to the top of the worktree.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "notes": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "identity": {
+      "description": "From `wtscope identity`. It never contains a password or a token.",
+      "type": "object",
+      "required": [
+        "kind", "ok", "user_name", "user_email", "user_email_scope", "origin_url", "origin_host",
+        "origin_owner", "origin_repo", "push_urls", "gh_user", "local_credential_helper",
+        "overrides", "mismatches", "warnings"
+      ],
+      "properties": {
+        "kind": { "const": "identity" },
+        "ok": {
+          "description": "`mismatches` is empty. The exit code is 0 if true and 1 if false.",
+          "type": "boolean"
+        },
+        "user_name": { "description": "user.name in Git.", "type": ["string", "null"] },
+        "user_email": { "description": "user.email in Git.", "type": ["string", "null"] },
+        "user_email_scope": {
+          "description": "Where user.email is set. command: in the environment.",
+          "enum": ["local", "worktree", "global", "system", "command", null]
+        },
+        "origin_url": {
+          "description": "Without user name, password and query. Null if there is no origin, or if it is unclear where a password in it would end.",
+          "type": ["string", "null"]
+        },
+        "origin_host": {
+          "description": "In small letters and without the port. Null for a local folder.",
+          "type": ["string", "null"]
+        },
+        "origin_owner": {
+          "description": "The user or organization. Null if the address does not tell.",
+          "type": ["string", "null"]
+        },
+        "origin_repo": { "type": ["string", "null"] },
+        "push_urls": {
+          "description": "Where a push to origin goes, if that is not `origin_url`. The owners of these are then compared.",
+          "type": "array",
+          "items": { "type": ["string", "null"] }
+        },
+        "gh_user": {
+          "description": "The active account of gh on github.com. Null if gh is missing, logged out or silent. `warnings` says which.",
+          "type": ["string", "null"]
+        },
+        "local_credential_helper": {
+          "description": "The configuration of this repository names a credential helper.",
+          "type": "boolean"
+        },
+        "overrides": {
+          "description": "Variables and settings that beat user.name, user.email or the account of gh.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "email"],
+            "properties": {
+              "name": {
+                "description": "Such as GIT_AUTHOR_EMAIL, author.email or GH_TOKEN.",
+                "type": "string"
+              },
+              "email": {
+                "description": "The address, if it is one. Other values are never shown.",
+                "type": ["string", "null"]
+              }
+            }
+          }
+        },
+        "mismatches": {
+          "description": "Reasons not to commit or push.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "description": "no_name, no_email: not set. email, owner: not the expected one. gh_user: gh works for somebody else than the owner of the repository on GitHub, which is always so for an organization.",
+                "enum": ["no_name", "no_email", "email", "owner", "gh_user"]
+              },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "warnings": {
+          "description": "What may lead to a surprise without being wrong.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "init": {
+      "description": "From `wtscope init`. wtscope writes no file.",
+      "type": "object",
+      "required": ["kind", "host", "file", "action", "content"],
+      "properties": {
+        "kind": { "const": "init" },
+        "host": { "enum": ["claude", "codex", "cursor", "skill", null] },
+        "file": { "description": "Where the text belongs.", "type": "string" },
+        "action": {
+          "description": "append: add it to the file. create: it is the whole file.",
+          "enum": ["append", "create"]
+        },
+        "content": { "type": "string" }
+      }
+    },
     "config": {
       "description": "From `wtscope config --show`.",
       "type": "object",
@@ -146,6 +281,15 @@
     "base": {
       "description": "What branches are compared with. Null if no branch with a usual name exists.",
       "type": ["object", "null"],
+      "required": ["name", "commit"],
+      "properties": {
+        "name": { "type": "string" },
+        "commit": { "type": "string" }
+      }
+    },
+    "revision": {
+      "description": "A revision as it was given, and the commit that it stood for.",
+      "type": "object",
       "required": ["name", "commit"],
       "properties": {
         "name": { "type": "string" },

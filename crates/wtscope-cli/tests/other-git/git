@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs $REAL_GIT, and claims to be version $CLAIMED_VERSION if there is one. In a folder of its own,
+# because it also serves as a PATH that has Git and nothing else.
+for last in "$@"; do :; done
+if [ "${last-}" = version ] && [ -n "${CLAIMED_VERSION-}" ]; then
+    echo "git version $CLAIMED_VERSION"
+    exit
+fi
+exec "$REAL_GIT" "$@"

@@ -1,7 +1,10 @@
 //! Runs one program with a limit on its time and on its output.
 
 use std::{
+    env,
     io::{self, Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
@@ -42,6 +45,20 @@ impl From<io::Error> for Stopped {
 enum Stream {
     Out,
     Err,
+}
+
+/// The program of this name in `PATH`.
+pub(crate) fn find(name: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let is_program = |file: &PathBuf| {
+        let meta = file.metadata();
+        meta.is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    env::split_paths(&path)
+        // A relative entry would run a program that lies in somebody's repository.
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(is_program)
 }
 
 /// Runs the program to its end, or stops it at the first limit that it hits.

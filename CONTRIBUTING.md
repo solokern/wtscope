@@ -13,13 +13,13 @@ cargo test --workspace
 cargo deny check
 ```
 
-CI runs the same on macOS and Linux, with musl and with Rust 1.89. The tests build real repositories in the temporary folder, and need Git 2.31 or newer.
+CI runs the same on macOS and Linux, with musl and with Rust 1.89. The tests build real repositories in the temporary folder, and need Git 2.31 or newer. Those about merging need 2.38 and do nothing before that. None of them asks the real `gh`.
 
 ## Rules
 
 - No file above 500 lines.
 - No `unsafe`, and no `unwrap`, `expect`, `panic!` or indexing outside of tests.
-- No Git command that writes, not even a temporary file.
+- No Git command that writes to a repository. Only `merge-check` needs temporary files, in a private folder that it deletes.
 - A new dependency needs a reason that is longer than its code.
 - Fix a bug together with a test that fails without the fix.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).

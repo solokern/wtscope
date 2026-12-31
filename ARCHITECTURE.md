@@ -25,6 +25,8 @@ Repo ────────┼─ git rev-parse ─────┼────
 | --- | --- |
 | `process` | Runs one program with a time limit and an output limit |
 | `git` | The only place that starts Git, with the options that keep it from writing or running programs |
+| `scratch` | The temporary repository that takes the objects of a merge |
+| `gh` | The only place that starts `gh`, to ask for the name of its account |
 | `pool` | Runs jobs on at most 16 threads |
 | `repo`, `worktree`, `base` | Which worktrees there are, what they are compared with |
 | `state` | What only the files in `.git` tell: a rebase in progress, the last move of `HEAD`, whether a branch was ever used |
@@ -32,7 +34,9 @@ Repo ────────┼─ git rev-parse ─────┼────
 | `history` | Commits and files that each branch has on top of the base |
 | `content` | Whether two changed files are the same |
 | `inspect` | Puts `status` and `history` together for all worktrees |
-| `overlap`, `overview`, `stale` | The three answers |
+| `overlap`, `overview`, `stale` | The three answers about all worktrees |
+| `merge`, `identity` | The two answers about one folder, without a list of worktrees |
+| `remote` | Host, owner and repository from an address, without its credentials |
 | `protect`, `command`, `name` | Branch patterns, commands to print, and text that is safe to print |
 
 ## Decisions
@@ -52,6 +56,10 @@ Repo ────────┼─ git rev-parse ─────┼────
 **No filters.** `git status` runs filter drivers on files whose time stamp changed. They are programs from the configuration, and some write. So each driver that `git config` lists is switched off, and the worktree gets a note if that may have made a file look changed. For the same reason, Git is told not to look into submodules, and each one is asked separately with its own drivers switched off. A nested repository that `.gitmodules` does not list only shows other commits, not uncommitted files.
 
 **Bytes in, clean text out.** Paths and branches are a `Name`, which keeps the bytes for comparing and for arguments. Its `Display` is the only way out, and it replaces everything that is invisible or acts on a terminal. If something had to be replaced, no command is printed, because it would name something else.
+
+**A merge happens elsewhere.** `git merge-tree --write-tree` gives the exact answer of `git merge`, but it writes objects and runs merge drivers. Switching off each driver by name needs a replacement, which is a command for a shell again. So `merge` runs in a `Scratch` repository that has no configuration, where a driver that `.gitattributes` names does not exist and Git falls back to its own text merge. [SECURITY.md](SECURITY.md#how-merge-check-merges) has the details. Whether the merge is clean is the exit code of Git and not an empty list, because a conflict about a moved folder has no file.
+
+**A secret cannot be printed by accident.** `remote` takes an address apart and builds a new one from the parts that cannot be a password. If one part looks odd, nothing of the address is kept. Names of credential helpers are asked for without their values, and an error never quotes what `gh` has printed.
 
 **The repository's configuration is not trusted.** [SECURITY.md](SECURITY.md#the-security-floor) lists what it may do.
 

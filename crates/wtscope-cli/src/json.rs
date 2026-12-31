@@ -8,8 +8,8 @@ use crate::{
 use serde::Serialize;
 use std::path::Path;
 use wtscope_core::{
-    Candidate, Name, Overlap, Overlaps, Overview, Problem, Repo, Scope, Stale, Summary, Touch,
-    Worktree, clean,
+    Base, Candidate, Name, Overlap, Overlaps, Overview, Problem, Repo, Scope, Stale, Summary,
+    Touch, Worktree, clean,
 };
 
 /// Goes up when a field changes its meaning or goes away. New fields do not count.
@@ -25,7 +25,8 @@ struct Envelope<T> {
     body: T,
 }
 
-fn render<T: Serialize>(kind: &'static str, body: T) -> String {
+/// One line with the fields of `body` and what all kinds have.
+pub(crate) fn render<T: Serialize>(kind: &'static str, body: T) -> String {
     let envelope = Envelope {
         schema_version: SCHEMA_VERSION,
         kind,
@@ -37,17 +38,24 @@ fn render<T: Serialize>(kind: &'static str, body: T) -> String {
     out
 }
 
+/// A revision and its commit.
 #[derive(Serialize)]
-struct BaseBody {
+pub(crate) struct BaseBody {
     name: String,
     commit: String,
 }
 
+impl From<&Base> for BaseBody {
+    fn from(base: &Base) -> Self {
+        Self {
+            name: base.name.to_string(),
+            commit: base.id.clone(),
+        }
+    }
+}
+
 fn base(repo: &Repo) -> Option<BaseBody> {
-    repo.base.as_ref().map(|base| BaseBody {
-        name: base.name.to_string(),
-        commit: base.id.clone(),
-    })
+    repo.base.as_ref().map(BaseBody::from)
 }
 
 /// What identifies a worktree.

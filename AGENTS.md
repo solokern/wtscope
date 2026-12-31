@@ -16,7 +16,8 @@ All but the last must pass before a commit.
 
 ## Rules
 
-- Never write to a repository. Every Git call goes through `Git::finish`, which adds the options that keep Git from writing or running programs. No other place starts a process.
+- Never write to a repository. Every Git call goes through `Git::finish`, which adds the options that keep Git from writing or running programs. The one command that writes objects goes through `Git::finish_apart` and a `Scratch` folder. Besides `git.rs`, only `gh.rs` starts a process.
+- Never print a secret. An address of a remote only gets out as a `Remote`. What a token variable, a credential helper or `gh` says is never printed and never part of an error.
 - Never turn an error into "nothing found". What cannot be inspected becomes a `Problem`, and the gate exits with 2.
 - `stale` errs on the side of keeping. A new reason to keep a worktree is fine, a new way to call one safe needs a test that tries to lose data.
 - Whatever comes out of a repository is a `Name`. It reaches the output only through `Display`, which removes control characters, and it goes behind a `--` in a command.
@@ -32,7 +33,9 @@ All but the last must pass before a commit.
 | What counts as an overlap | `crates/wtscope-core/src/overlap.rs`, `content.rs`, tests in `crates/wtscope-cli/tests/overlaps.rs` |
 | Which commits and files a branch adds | `crates/wtscope-core/src/history.rs` |
 | Which worktrees are safe to remove | `crates/wtscope-core/src/stale.rs`, tests in `crates/wtscope-cli/tests/stale.rs` |
+| Whether two commits merge | `crates/wtscope-core/src/merge.rs`, `scratch.rs`, `crates/wtscope-cli/src/merge.rs`, tests in `crates/wtscope-cli/tests/merge_check.rs` |
+| Who commits and pushes | `crates/wtscope-core/src/identity.rs`, `remote.rs`, `gh.rs`, `crates/wtscope-cli/src/identity.rs`, tests in `crates/wtscope-cli/tests/identity.rs` |
 | How Git is called | `crates/wtscope-core/src/git.rs`, `process.rs` |
 | Text and JSON output | `crates/wtscope-cli/src/text.rs`, `json.rs`, `assets/v1.output.schema.json` and its copy in `schemas/` |
 | Flags and help | `crates/wtscope-cli/src/args.rs`, `assets/help.txt` |
-| The snippet for other projects | `crates/wtscope-cli/assets/agent-guide.md`, quoted in the README |
+| The snippets for other projects | `crates/wtscope-cli/assets/init.md` with `crates/wtscope-cli/src/init.rs`, and `assets/agent-guide.md`, quoted in the README |

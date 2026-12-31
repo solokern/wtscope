@@ -1,13 +1,13 @@
 # wtscope: see conflicts between Git worktrees before they happen
 
-**One read-only command that shows what every worktree of a repository is changing, which files collide, and which worktrees are safe to remove.**
+**One read-only command that shows what every worktree of a repository is changing, which files collide, whether a branch merges cleanly, and which worktrees are safe to remove.**
 
 [![CI](https://github.com/solokern/wtscope/actions/workflows/ci.yml/badge.svg)](https://github.com/solokern/wtscope/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/wtscope.svg)](https://crates.io/crates/wtscope)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 
-Git worktrees let several people or coding agents work on one repository at the same time. But no worktree knows what the others are doing, so two of them edit the same file and nobody notices before the merge. `wtscope` is a small Rust program for macOS and Linux that asks Git about all of them at once. It never writes anything, so Claude Code, Codex, Cursor, Gemini CLI and CI can run it as often as they like.
+Git worktrees let several people or coding agents work on one repository at the same time. But no worktree knows what the others are doing, so two of them edit the same file and nobody notices before the merge. `wtscope` is a small Rust program for macOS and Linux that asks Git about all of them at once. It never writes to the repository, so Claude Code, Codex, Cursor, Gemini CLI and CI can run it as often as they like.
 
 ## Before and after
 
@@ -65,11 +65,21 @@ cargo install wtscope --locked
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/solokern/wtscope/releases/latest/download/wtscope-installer.sh | sh
 ```
 
-One program of about 1 MB for macOS and Linux on arm64 and x86_64. It needs Git 2.31 or newer and nothing else. Every release has SHA-256 checksums and a [build provenance](SECURITY.md#releases) that you can verify.
+One program of about 1 MB for macOS and Linux on arm64 and x86_64. It needs Git 2.31 or newer and nothing else. `merge-check` needs Git 2.38, and `identity` asks [`gh`](https://cli.github.com) for its account if it is installed. Every release has SHA-256 checksums and a [build provenance](SECURITY.md#releases) that you can verify.
 
 ## Tell your agent
 
-Add this to `AGENTS.md`, `CLAUDE.md` or `.cursorrules`. `wtscope agent-guide` prints it, so `wtscope agent-guide >> AGENTS.md` does the job.
+`wtscope init` prints a short text that says when to run which command. It writes no file, so you decide where it goes:
+
+| `--host` | Where it belongs | For example |
+| --- | --- | --- |
+| none | `AGENTS.md`, or the body of a skill | `wtscope init >> AGENTS.md` |
+| `claude` | `CLAUDE.md` | `wtscope init --host claude >> CLAUDE.md` |
+| `codex` | `AGENTS.md` | `wtscope init --host codex >> AGENTS.md` |
+| `cursor` | `.cursor/rules/wtscope.mdc` | `wtscope init --host cursor > .cursor/rules/wtscope.mdc` |
+| `skill` | `wtscope/SKILL.md` in the folder with skills | `wtscope init --host skill > .claude/skills/wtscope/SKILL.md` |
+
+If your agent needs more explanation, take this one instead. `wtscope agent-guide` prints it.
 
 ````markdown
 ## Parallel worktrees
@@ -79,6 +89,8 @@ Other agents may be working in sibling worktrees of this repository. `wtscope` s
 - At the start: `wtscope overview` prints one line per worktree and the files that collide.
 - Before you edit: `wtscope overlaps src/auth.rs` tells who else has changed that file. Folders work too.
 - Before you commit or merge: `wtscope overlaps --current --fail-on-overlap`. Exit code 0 means no overlap, 1 means overlap, and 2 means that something could not be inspected, which is not a 0.
+- Before you merge: `wtscope merge-check --base main` tells whether `HEAD` merges into `main` without a conflict, and lists the files that do not. Exit code 0 means clean, and 1 means conflict. Only commits count.
+- Before the first commit and before a push: `wtscope identity` shows the name, the address and the GitHub account that will be used. Exit code 1 means that something is wrong, and the lines with a `!` say what. An organization is never the account of `gh`, so in its repositories, ask the user once whether that account is right.
 - On an overlap, do not overwrite the other version. Pick another task, or read the file in the worktree whose path is printed, and tell the user.
 - To clean up: `wtscope stale` prints commands for worktrees that are safe to remove. Ask the user before you run them. Never add `--force`.
 - `--json` prints one object, described by `wtscope --schema`. Trust a count only if `complete` is `true`.
@@ -120,22 +132,30 @@ Median (and best) time of 30 runs, in a repository with 2,000 files. The script 
 ```
 wtscope overview                     one line per worktree, and the files that collide
 wtscope overlaps [path...]           files that are changed in more than one worktree
+wtscope merge-check --base <ref>     would HEAD merge into <ref> without a conflict?
+wtscope identity                     who commits and pushes here, and with which GitHub account
 wtscope stale                        which linked worktrees are safe to remove, and the commands
 wtscope config --show                settings in effect, and who set them
+wtscope init                         short snippet for AGENTS.md, CLAUDE.md, Cursor or a skill
+wtscope agent-guide                  longer snippet for the same files
 wtscope --schema                     JSON Schema of the --json output
-wtscope agent-guide                  snippet for AGENTS.md, CLAUDE.md or .cursorrules
 ```
 
 | Option | Commands | Meaning | Default |
 | --- | --- | --- | --- |
-| `--root <dir>` | all | Any folder of the repository | `.` |
+| `--root <dir>` | all but `init` | Any folder of the repository | `.` |
 | `--base <ref>` | `overview`, `overlaps`, `stale` | Compare with this branch or commit | see below |
 | `--json` | all | One JSON object instead of text | off |
 | `--current` | `overlaps` | Only overlaps of the current worktree | all pairs |
 | `--fail-on-overlap` | `overlaps` | Turn the answer into an exit code | off |
+| `--base <ref>` | `merge-check` | The branch or commit to merge into | required |
+| `--head <ref>` | `merge-check` | The branch or commit to merge | `HEAD` |
+| `--expect-owner <name>` | `identity` | Who has to own `origin` | anybody |
+| `--expect-email <address>` | `identity` | The address that has to be in every commit | any |
+| `--host <name>` | `init` | `claude`, `codex`, `cursor` or `skill` | plain text |
 | `--days <n>` | `stale` | Keep what was used in the last `n` days | 0 |
 
-The base is the first of these that exists: `origin/HEAD`, `origin/develop`, `develop`, `origin/main`, `main`, `origin/master`, `master`.
+Without `--base`, the base is the first of these that exists: `origin/HEAD`, `origin/develop`, `develop`, `origin/main`, `main`, `origin/master`, `master`.
 
 ### Who else is changing this file?
 
@@ -161,11 +181,48 @@ An overlap is a file that two worktrees have changed in different ways. That cov
 | Code | Meaning |
 | --- | --- |
 | `0` | Done. For the gate: everything was inspected, and there is no overlap |
-| `1` | The gate found an overlap |
+| `1` | The gate found an overlap, `merge-check` a conflict, or `identity` a mismatch |
 | `2` | Wrong usage or a Git error. For the gate: something could not be inspected, so nobody knows |
 | `3` | A configuration file is broken, or asks for more than it may |
 
 A worktree that cannot be read, a missing base or a shallow clone never becomes a silent "0 overlaps". The text says `INCOMPLETE`, JSON says `"complete": false`, and the gate exits with 2.
+
+### Will it merge?
+
+`merge-check` lets Git merge two commits without a checkout and lists the files that somebody would have to fix:
+
+```
+$ wtscope merge-check --base feature/oauth
+CONFLICT, 1 file, HEAD 422e30f8 into feature/oauth 9c695f8e, merge base 82181479
+src/auth.rs
+```
+
+- The exit code is 0 for a clean merge, 1 for a conflict, and 2 if there is no answer, for example because a branch does not exist or a shallow clone ends too early.
+- Only commits count. What is uncommitted, here or there, is not part of it. `wtscope overlaps` covers that.
+- `merge=union` and other rules in the `.gitattributes` of the base apply, from Git 2.41 on. Custom merge drivers are programs, so they never run, and such files are merged as text.
+- A submodule that both sides have moved counts as a conflict, even if one of its two commits contains the other.
+
+### Is this the right account?
+
+`identity` shows who would commit and push, before a commit with your private address ends up in a project of your employer, or the other way round:
+
+```
+$ wtscope identity --expect-email robin@example.com
+MISMATCH, 1 problem
+user    Robin Example <robin@example.com>  (global)
+origin  acme/shop                          https://github.com/acme/shop.git
+gh      robin-example
+! gh is logged in as robin-example, but origin belongs to acme
+```
+
+The exit code is 1 if one of these is true:
+
+- `user.name` or `user.email` is not set.
+- `origin` is on GitHub, and `gh` is logged in to another account than its owner. If the owner is an organization, that is always so. `mismatches` in JSON has a `code` for each reason, so that a script can accept `gh_user` there.
+- `origin` does not belong to `--expect-owner`. If pushes go somewhere else, those owners count.
+- An address that would end up in a commit is not `--expect-email`. `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL`, `author.email` and `committer.email` count as well, because they beat `user.email`.
+
+Without `gh`, or if it is logged out or does not answer within ten seconds, `gh_user` is `null` and there is a warning, but no mismatch. Passwords and tokens are never printed, not even if they are part of the address of `origin`. Which SSH key a push will use is not checked.
 
 ### Which worktrees are safe to remove?
 
@@ -264,7 +321,7 @@ Give each agent a worktree of its own and the snippet above. An agent then runs 
 
 ### Is it really read-only?
 
-Yes. A test compares every file of a repository, with content and modification time, before and after each command. Not even Git's index is refreshed, and no hook, file system monitor, filter or pager of the repository runs. That has one visible effect: with Git LFS, a file whose time stamp changed can be listed as changed, and a note says so.
+Yes. A test compares every file of a repository, with content and modification time, before and after each command. Not even Git's index is refreshed, and no hook, file system monitor, filter, merge driver or pager of the repository runs. `merge-check` needs a place for the merged files, so it uses a private temporary folder and deletes it. [SECURITY.md](SECURITY.md#what-wtscope-protects) describes the one trace that Git may leave there: a newer time stamp on an object that exists already. That has one visible effect: with Git LFS, a file whose time stamp changed can be listed as changed, and a note says so.
 
 ### Why not a script with `git status` in a loop?
 
@@ -276,7 +333,7 @@ It works, and it is slower, because it asks one worktree after the other. The ha
 
 ### Does it predict merge conflicts?
 
-No. It lists files that two worktrees have changed differently. Git may still be able to merge them, if the changes are in different places. For agents, that is the better moment to talk, because two edits of one file can break each other without a merge conflict.
+`wtscope merge-check` does, for commits. `wtscope overlaps` answers another question: it lists files that two worktrees have changed differently, committed or not. Git may still be able to merge them, if the changes are in different places. For agents, that is the better moment to talk, because two edits of one file can break each other without a merge conflict.
 
 ### What do I need on a CI server?
 

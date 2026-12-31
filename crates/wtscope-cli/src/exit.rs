@@ -4,6 +4,10 @@ use wtscope_core::Error;
 
 /// The gate found files that are changed in more than one worktree.
 pub(crate) const OVERLAP: u8 = 1;
+/// `merge-check` found a conflict.
+pub(crate) const CONFLICT: u8 = 1;
+/// `identity` found somebody else than it should be.
+pub(crate) const MISMATCH: u8 = 1;
 /// The gate could not look everywhere, so there is no "no".
 pub(crate) const INCOMPLETE: u8 = 2;
 

@@ -7,7 +7,7 @@
 )]
 
 mod common;
-use common::Sandbox;
+use common::{Sandbox, git_has};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -116,6 +116,16 @@ fn busy() -> Sandbox {
     s.git("repo", &["merge", "-q", "--no-ff", "--no-edit", "done"]);
     s.write("done/new.txt", "x");
     s.worktree_with("one", "a.txt", "1");
+    s.worktree_with("clash", "a.txt", "0");
+    s.git(
+        "repo",
+        &["remote", "add", "origin", "git@github.com:acme/shop.git"],
+    );
+    s.git("repo", &["config", "author.email", "author@example.com"]);
+    s.write(
+        "gh.txt",
+        "Logged in to github.com account octocat (keyring)\n",
+    );
     s.worktree("two");
     s.write("two/a.txt", "2");
     s.git("repo", &["worktree", "lock", "../two", "--reason", "why"]);
@@ -137,7 +147,19 @@ fn every_kind_of_output_follows_the_schema() {
         &["overlaps", "--current"],
         &["overlaps", "a.txt"],
         &["stale"],
+        &["merge-check", "--base", "one"],
+        &["merge-check", "--base", "one", "--head", "two"],
+        &["merge-check", "--base", "clash", "--head", "one"],
+        &["merge-check"],
+        &["identity"],
+        &["identity", "--expect-owner", "x", "--expect-email", "x"],
         &["config", "--show"],
+        &["init"],
+        &["init", "--host", "claude"],
+        &["init", "--host", "codex"],
+        &["init", "--host", "cursor"],
+        &["init", "--host", "skill"],
+        &["init", "--host", "nope"],
         &["overview", "--base", "nope"],
         &["overview", "--nope"],
         &["overlaps", "/elsewhere"],
@@ -149,6 +171,95 @@ fn every_kind_of_output_follows_the_schema() {
     s.write("repo/.wtscope.toml", "nope = 1");
     let value = s.run(&["stale", "--json"]).json();
     assert_eq!(check(&schema, &value, &schema["$defs"]), Ok(()), "{value}");
+}
+
+#[test]
+fn every_new_kind_says_something_in_the_busy_repository() {
+    let s = busy();
+    let found = s.run(&["identity", "--json"]).json();
+    for list in ["overrides", "mismatches", "warnings"] {
+        assert_ne!(found[list], json!([]), "{list}");
+    }
+    if git_has(38) {
+        let args = ["merge-check", "--base", "clash", "--head", "one", "--json"];
+        assert_eq!(s.run(&args).json()["conflicts"], json!(["a.txt"]));
+    }
+}
+
+#[test]
+fn init_prints_a_whole_file_or_a_section_and_writes_nothing() {
+    let s = Sandbox::empty();
+    let before = common::snapshot(&s.0);
+    let shared = read("crates/wtscope-cli/assets/init.md");
+    for (args, file, start) in [
+        (
+            &["init"][..],
+            "add this to AGENTS.md",
+            "## Parallel worktrees\n",
+        ),
+        (
+            &["init", "--host", "claude"],
+            "add this to CLAUDE.md",
+            "## Parallel worktrees\n",
+        ),
+        (
+            &["init", "--host=codex"],
+            "add this to AGENTS.md",
+            "## Parallel worktrees\n",
+        ),
+        (
+            &["init", "--host", "cursor"],
+            "save this as .cursor/rules/wtscope.mdc",
+            "---\ndescription: ",
+        ),
+        (
+            &["init", "--host", "skill"],
+            "save this as wtscope/SKILL.md",
+            "---\nname: wtscope\n",
+        ),
+    ] {
+        let ran = s.run_in("", args);
+        assert_eq!(ran.code, 0);
+        assert!(
+            ran.out.starts_with(start) && ran.out.contains(&shared),
+            "{}",
+            ran.out
+        );
+        assert_eq!(ran.err, format!("wtscope: {file}\n"));
+        let found = s.run_in("", &[args, &["--json"]].concat()).json();
+        assert_eq!(found["content"], ran.out);
+        assert!(file.ends_with(found["file"].as_str().unwrap()));
+        // A frontmatter only works at the start of a file.
+        assert_eq!(found["action"] == "create", ran.out.starts_with("---\n"));
+        if found["action"] == "create" {
+            let (front, _) = ran.out.split_once("\n---\n\n").unwrap();
+            assert!(front.lines().skip(1).all(|l| l.contains(": ")), "{front}");
+        }
+    }
+    assert_eq!(common::changes(&before, &common::snapshot(&s.0)), [""; 0]);
+}
+
+#[test]
+fn the_snippets_name_commands_that_exist() {
+    let s = Sandbox::new();
+    let snippet = s.run(&["init"]).out;
+    let commands: Vec<_> = snippet
+        .split('`')
+        .filter(|c| c.starts_with("wtscope "))
+        .collect();
+    assert_eq!(commands.len(), 7, "{commands:?}");
+    for command in commands {
+        let command = command.replace("<branch to merge into>", "main");
+        let args: Vec<_> = command
+            .split(' ')
+            .skip(1)
+            .map(|a| a.replace("<path>", "a.txt"))
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ran = s.run(&args);
+        let is_old = args[0] == "merge-check" && !git_has(38);
+        assert!(ran.code == 0 || is_old, "{command}: {}", ran.err);
+    }
 }
 
 #[test]
@@ -181,7 +292,15 @@ fn documents_quote_the_real_output() {
         readme.contains(guide.trim()),
         "README.md: update the agent snippet"
     );
-    for command in ["overview", "overlaps", "stale", "config --show"] {
+    for command in [
+        "overview",
+        "overlaps",
+        "stale",
+        "merge-check --base",
+        "identity",
+        "config --show",
+        "init",
+    ] {
         let command = format!("wtscope {command}");
         for text in [&help, &readme, &llms] {
             assert!(text.contains(&command), "{command}");
@@ -194,9 +313,19 @@ fn documents_quote_the_real_output() {
         "--current",
         "--fail-on-overlap",
         "--days",
+        "--head",
+        "--expect-owner",
+        "--expect-email",
+        "--host",
         "--schema",
     ] {
         assert!(help.contains(flag) && readme.contains(flag), "{flag}");
+    }
+    for command in ["merge-check --base", "identity"] {
+        assert!(guide.contains(command), "agent-guide.md: {command}");
+    }
+    for host in ["claude", "codex", "cursor", "skill"] {
+        assert!(readme.contains(&format!("| `{host}` |")), "{host}");
     }
     for code in 0..=3 {
         assert!(readme.contains(&format!("| `{code}` |")), "{code}");

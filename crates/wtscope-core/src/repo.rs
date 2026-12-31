@@ -3,13 +3,13 @@
 use crate::{
     Base, BaseChoice, Error, Name, Result, Worktree, base,
     git::{Filters, Git},
+    pool::join,
     worktree::{self, canonical},
 };
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
     os::unix::ffi::OsStrExt,
-    panic::resume_unwind,
     path::{Path, PathBuf},
     thread,
     time::Duration,
@@ -69,10 +69,7 @@ impl Repo {
             let base = scope.spawn(|| base::resolve(&git, root, &query.base));
             let filters = scope.spawn(|| git.filters(root));
             let worktrees = worktree::list(&git, root);
-            let folders = folders.join().unwrap_or_else(|panic| resume_unwind(panic));
-            let base = base.join().unwrap_or_else(|panic| resume_unwind(panic));
-            let filters = filters.join().unwrap_or_else(|panic| resume_unwind(panic));
-            (worktrees, folders, base, filters)
+            (worktrees, join(folders), join(base), join(filters))
         });
         let (mut worktrees, folders) = (worktrees?, folders?);
         if let Some(main) = worktrees.first_mut().filter(|main| !main.bare) {
@@ -128,9 +125,9 @@ impl Repo {
 
 /// What `git rev-parse` says about a folder.
 #[derive(Debug, PartialEq, Eq)]
-struct Folders {
+pub(crate) struct Folders {
     /// Shared by all worktrees.
-    common: PathBuf,
+    pub(crate) common: PathBuf,
     /// The one of this worktree.
     own: PathBuf,
     /// The top of the working tree. `None` in a bare repository.
@@ -138,7 +135,8 @@ struct Folders {
 }
 
 impl Folders {
-    fn find(git: &Git, root: &Path) -> Result<Self> {
+    /// Fails if there is no repository.
+    pub(crate) fn find(git: &Git, root: &Path) -> Result<Self> {
         let args = [
             "rev-parse",
             "--path-format=absolute",

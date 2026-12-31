@@ -44,6 +44,20 @@ pub enum Error {
         /// The reason the operating system gave.
         reason: String,
     },
+    /// The Git in `PATH` cannot do what was asked.
+    OldGit {
+        /// Its version, such as `2.34`.
+        found: String,
+        /// The first version that can.
+        needed: &'static str,
+    },
+    /// Two commits have no common ancestor, so Git refuses to merge them.
+    Unrelated {
+        /// The commit to merge into.
+        base: Name,
+        /// The commit to merge.
+        head: Name,
+    },
     /// No commit to compare with: neither the given revision nor any of the usual branches exists.
     NoBase(String),
     /// The command needs a working tree, and this folder is not in one.
@@ -88,6 +102,14 @@ impl fmt::Display for Error {
                 write!(f, "git {command}: unexpected output {output:?}")
             }
             Self::Io { context, reason } => write!(f, "cannot {context}: {reason}"),
+            Self::OldGit { found, needed } => write!(
+                f,
+                "this needs Git {needed} or newer, and the git in PATH is {found}. Update it, or put a newer one first in PATH"
+            ),
+            Self::Unrelated { base, head } => write!(
+                f,
+                "{base} and {head} have no common commit. In a shallow clone, run git fetch --unshallow first"
+            ),
             Self::NoBase(why) => f.write_str(why),
             Self::NoWorktree => f.write_str("this folder is not in a working tree"),
             Self::Outside(path) => write!(f, "{path} is not in the current worktree"),

@@ -1,6 +1,9 @@
 //! The command line.
 
-use crate::exit::{Failure, Result};
+use crate::{
+    exit::{Failure, Result},
+    init::Host,
+};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
@@ -19,7 +22,10 @@ pub(crate) enum Command {
         gate: bool,
     },
     Stale(Options),
+    MergeCheck(Options),
+    Identity(Options),
     Config(Options),
+    Init(Options),
     Schema,
     AgentGuide,
     Help,
@@ -32,6 +38,10 @@ pub(crate) struct Options {
     pub(crate) root: Option<PathBuf>,
     pub(crate) base: Option<String>,
     pub(crate) days: Option<u32>,
+    pub(crate) head: Option<String>,
+    pub(crate) expect_owner: Option<String>,
+    pub(crate) expect_email: Option<String>,
+    pub(crate) host: Option<Host>,
     pub(crate) json: bool,
 }
 
@@ -55,13 +65,24 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Command> {
             &["--root", "--base", "--days", "--json"],
             Command::Stale,
         ),
+        Some("merge-check") => with_options(
+            args,
+            &["--root", "--base", "--head", "--json"],
+            Command::MergeCheck,
+        ),
+        Some("identity") => with_options(
+            args,
+            &["--root", "--expect-owner", "--expect-email", "--json"],
+            Command::Identity,
+        ),
         Some("config") => with_options(args, &["--show", "--root", "--json"], Command::Config),
+        Some("init") => with_options(args, &["--host", "--json"], Command::Init),
         Some("agent-guide") => with_options(args, &[], |_| Command::AgentGuide),
         Some("--schema") => with_options(args, &[], |_| Command::Schema),
         Some("help" | "-h" | "--help") => with_options(args, &[], |_| Command::Help),
         Some("-V" | "--version") => with_options(args, &[], |_| Command::Version),
         _ => Err(Failure::usage(format!(
-            "unknown command {:?}. Use overview, overlaps, stale, config or agent-guide",
+            "unknown command {:?}. Use overview, overlaps, stale, merge-check, identity, config, init or agent-guide",
             command.display()
         ))),
     }
@@ -154,13 +175,22 @@ impl Options {
         let text = value
             .into_string()
             .map_err(|_| Failure::usage(format!("{flag}: the value is not valid UTF-8")))?;
-        if flag == "--days" {
-            let days = text.parse().ok().filter(|days| *days <= MAX_DAYS);
-            self.days = Some(days.ok_or_else(|| {
-                Failure::usage(format!("--days takes a whole number up to {MAX_DAYS}"))
-            })?);
-        } else {
-            self.base = Some(text);
+        match flag {
+            "--days" => {
+                let days = text.parse().ok().filter(|days| *days <= MAX_DAYS);
+                self.days = Some(days.ok_or_else(|| {
+                    Failure::usage(format!("--days takes a whole number up to {MAX_DAYS}"))
+                })?);
+            }
+            "--host" => {
+                self.host = Some(Host::parse(&text).ok_or_else(|| {
+                    Failure::usage("--host takes claude, codex, cursor or skill")
+                })?);
+            }
+            "--head" => self.head = Some(text),
+            "--expect-owner" => self.expect_owner = Some(text),
+            "--expect-email" => self.expect_email = Some(text),
+            _ => self.base = Some(text),
         }
         Ok(())
     }
@@ -213,6 +243,7 @@ mod tests {
                 base: Some("main".into()),
                 days: Some(7),
                 json: true,
+                ..Options::default()
             })
         };
         for line in [
@@ -221,6 +252,28 @@ mod tests {
         ] {
             assert_eq!(read(line), Ok(want()), "{line}");
         }
+    }
+
+    #[test]
+    fn every_flag_ends_up_in_its_own_place() {
+        let want = Command::MergeCheck(Options {
+            base: Some("a".into()),
+            head: Some("b".into()),
+            ..Options::default()
+        });
+        assert_eq!(read("merge-check --head b --base=a"), Ok(want));
+        let want = Command::Identity(Options {
+            expect_owner: Some("a".into()),
+            expect_email: Some("b".into()),
+            ..Options::default()
+        });
+        assert_eq!(read("identity --expect-email=b --expect-owner a"), Ok(want));
+        let want = Command::Init(Options {
+            host: Some(Host::Cursor),
+            json: true,
+            ..Options::default()
+        });
+        assert_eq!(read("init --host cursor --json"), Ok(want));
     }
 
     #[test]
@@ -254,6 +307,14 @@ mod tests {
             ("config --all", "unexpected"),
             ("--schema x", "unexpected"),
             ("agent-guide x", "unexpected"),
+            ("merge-check main", "unexpected"),
+            ("merge-check --base", "needs a value"),
+            ("merge-check --base= --head x", "needs a value"),
+            ("identity --base main", "unexpected"),
+            ("identity --expect-owner", "needs a value"),
+            ("identity --expect-email=", "needs a value"),
+            ("init claude", "unexpected"),
+            ("init --host emacs", "claude, codex, cursor or skill"),
         ] {
             let failure = read(line).unwrap_err();
             assert_eq!(failure.kind, Kind::Usage, "{line}");
@@ -272,7 +333,10 @@ mod tests {
             "overview",
             "overlaps",
             "stale",
+            "merge-check",
+            "identity",
             "config",
+            "init",
             "agent-guide",
             "help",
             "--schema",

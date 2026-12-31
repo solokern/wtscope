@@ -3,11 +3,12 @@
 use crate::{
     Error, Name, Result,
     process::{self, Finished, Limits, Stopped},
+    scratch::Scratch,
 };
 use std::{
     env,
     ffi::{OsStr, OsString},
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
@@ -43,7 +44,10 @@ const FILTERS: &str = r"^(filter\..*\.(clean|process|required)|includeif\.onbran
 #[derive(Clone, Debug)]
 pub(crate) struct Git {
     program: PathBuf,
+    /// Inherited variables that no run gets.
     dropped: Vec<OsString>,
+    /// Inherited variables with settings, which a [`Scratch`] repository does not get either.
+    settings: Vec<OsString>,
     limits: Limits,
 }
 
@@ -64,27 +68,20 @@ impl Filters {
 impl Git {
     /// Finds `git` in `PATH`, once, so that every run uses the same one.
     pub(crate) fn find(time: Duration) -> Result<Self> {
-        let path = env::var_os("PATH").unwrap_or_default();
-        let is_program = |file: &PathBuf| {
-            let meta = file.metadata();
-            meta.is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        };
-        let program = env::split_paths(&path)
-            // A relative entry would run a `git` that lies in somebody's repository.
-            .filter(|folder| folder.is_absolute())
-            .map(|folder| folder.join("git"))
-            .find(is_program)
-            .ok_or(Error::NoGit)?;
-        let is_dropped = |name: &OsString| {
+        let program = process::find("git").ok_or(Error::NoGit)?;
+        let starts_with = |name: &OsString, prefix: &str| {
             let name = name.as_bytes();
-            name.starts_with(b"GIT_") && !KEPT.iter().any(|kept| name.starts_with(kept.as_bytes()))
+            name.starts_with(prefix.as_bytes())
         };
+        let inherited = env::vars_os().map(|(name, _)| name);
+        let (kept, dropped): (Vec<_>, Vec<_>) = inherited
+            .filter(|name| starts_with(name, "GIT_"))
+            .partition(|name| KEPT.iter().any(|kept| starts_with(name, kept)));
+        let is_setting = |name: &OsString| starts_with(name, "GIT_CONFIG_");
         Ok(Self {
             program,
-            dropped: env::vars_os()
-                .map(|(name, _)| name)
-                .filter(is_dropped)
-                .collect(),
+            dropped,
+            settings: kept.into_iter().filter(is_setting).collect(),
             limits: Limits {
                 time,
                 output: MAX_OUTPUT,
@@ -101,10 +98,45 @@ impl Git {
         args: &[&OsStr],
         input: Vec<u8>,
     ) -> Result<Finished> {
+        self.complete(self.command(dir, &filters.off, args), args, input)
+    }
+
+    /// Runs `git <args>` in a [`Scratch`] repository, which keeps the objects that it writes.
+    ///
+    /// Apart from `settings`, there is no configuration, neither of the repository nor of the
+    /// user. So there are no merge drivers and no filters, whatever `.gitattributes` asks for, and
+    /// Git merges such files as text. The attributes themselves come from the commit `attributes`.
+    pub(crate) fn finish_apart(
+        &self,
+        scratch: &Scratch,
+        settings: &[OsString],
+        attributes: &str,
+        args: &[&OsStr],
+    ) -> Result<Finished> {
+        // Git looks for this file even without any configuration.
+        let no_file = ["-c", "core.attributesFile=/dev/null"].map(OsString::from);
+        let settings = [&no_file, settings].concat();
+        let mut command = self.command(scratch.folder(), &settings, args);
+        for name in &self.settings {
+            command.env_remove(name);
+        }
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_ATTR_SOURCE", attributes)
+            .env("GIT_DIR", scratch.folder())
+            .env("GIT_OBJECT_DIRECTORY", scratch.objects())
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", &scratch.alternates);
+        self.complete(command, args, Vec::new())
+    }
+
+    /// What all runs have in common.
+    fn command(&self, dir: &Path, settings: &[OsString], args: &[&OsStr]) -> Command {
         let mut command = Command::new(&self.program);
         command
             .args(ALWAYS)
-            .args(&filters.off)
+            .args(settings)
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -117,6 +149,10 @@ impl Git {
         for name in &self.dropped {
             command.env_remove(name);
         }
+        command
+    }
+
+    fn complete(&self, mut command: Command, args: &[&OsStr], input: Vec<u8>) -> Result<Finished> {
         process::run(&mut command, input, self.limits).map_err(|stopped| match stopped {
             Stopped::Io(error) => Error::io("run git")(error),
             Stopped::Time => Error::Timeout {

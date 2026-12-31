@@ -1,21 +1,24 @@
 # wtscope
 
-> wtscope is a read-only command-line program for macOS and Linux, written in Rust, that looks at all Git worktrees of a repository at once. It shows what each one is changing, which files are changed in more than one of them, and which worktrees are safe to remove. It never writes to the repository and never runs its hooks or filters.
+> wtscope is a read-only command-line program for macOS and Linux, written in Rust, that looks at all Git worktrees of a repository at once. It shows what each one is changing, which files are changed in more than one of them, whether a branch merges without a conflict, whether the Git and GitHub account is the right one, and which worktrees are safe to remove. It never writes to the repository and never runs its hooks, filters or merge drivers.
 
 - Everything at a glance: `wtscope overview` prints one line per worktree (branch, commit, distance to the base, uncommitted files, state) and one line per overlapping file.
 - Before editing a file: `wtscope overlaps src/auth.rs` tells which other worktrees and branches have changed it. Folders work too.
 - As a gate: `wtscope overlaps --current --fail-on-overlap`. Exit code 0 means no overlap, 1 means overlap, 2 means that something could not be inspected.
+- Before a merge: `wtscope merge-check --base main` merges `HEAD` (or `--head <ref>`) into `main` without a checkout and lists the files with a conflict. Exit code 0 means clean, 1 means conflict. Needs Git 2.38 or newer. Only commits count.
+- Before a push: `wtscope identity` shows `user.name`, `user.email`, the owner of `origin` and the active account of `gh`, and exits with 1 on a mismatch. `--expect-owner <name>` and `--expect-email <address>` say who it has to be. It never prints a password or a token.
 - Clean up: `wtscope stale` gives a verdict on every linked worktree and prints `git worktree remove -- <path> && git branch -d -- <branch>` for those that are safe to remove. It never runs these commands.
 - Settings in effect and where they come from: `wtscope config --show`. A repository's `.wtscope.toml` can protect more branches, ask for more idle days and name the base, and nothing else.
+- Set up an agent: `wtscope init` prints a snippet for `AGENTS.md`, and `--host claude`, `codex`, `cursor` or `skill` adapts it. It writes no file.
 - Machine-readable output: `--json` with every command, described by `wtscope --schema`. Trust a count only if `complete` is `true`.
 - An overlap is a file with different changes in two worktrees, committed since the merge base or not. Identical changes and changes that the base already has do not count.
-- Exit codes: 0 done, 1 overlap found by the gate, 2 usage, Git error or incomplete gate, 3 broken configuration file.
+- Exit codes: 0 done, 1 overlap found by the gate, merge conflict or wrong identity, 2 usage, Git error or incomplete gate, 3 broken configuration file.
 - Install: `brew install solokern/tap/wtscope` or `cargo install wtscope --locked`. Needs Git 2.31 or newer.
 - License: MIT or Apache-2.0.
 
 ## Docs
 
-- [README](https://github.com/solokern/wtscope/blob/main/README.md): before and after, benchmark, options, verdicts, configuration
+- [README](https://github.com/solokern/wtscope/blob/main/README.md): before and after, benchmark, options, merge check, identity, verdicts, configuration
 - [Agent snippet](https://github.com/solokern/wtscope/blob/main/crates/wtscope-cli/assets/agent-guide.md): text for AGENTS.md or CLAUDE.md, also printed by `wtscope agent-guide`
 - [JSON Schema](https://github.com/solokern/wtscope/blob/main/schemas/v1.output.schema.json): every field of the `--json` output
 

@@ -10,15 +10,26 @@ Coding agents run commands in repositories that nobody has read yet, and act on 
 
 | Rule | How |
 | --- | --- |
-| Nothing is written | Every Git process runs with `--no-optional-locks`, and only commands that read are used. A test compares every file of a repository, with content and modification time, before and after each command. |
-| No program of the repository runs | Hooks, file system monitor and pager are switched off with `-c`. So is every filter driver that Git knows about, such as Git LFS, in submodules too. |
-| No shell | Arguments go to Git as they are. `git` is taken from absolute folders in `PATH`, so a file named `git` in a repository is never started. |
-| No network | `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` keep a partial clone from downloading objects. The answer is then incomplete, and says so. |
+| Nothing is written | Every Git process runs with `--no-optional-locks`, and only commands that read are used. `merge-check` is the exception, see [below](#how-merge-check-merges). A test compares every file of a repository, with content and modification time, before and after each command. |
+| No program of the repository runs | Hooks, file system monitor and pager are switched off with `-c`. So is every filter driver that Git knows about, such as Git LFS, in submodules too. A merge runs without any configuration, so there is no merge driver that `.gitattributes` could name. |
+| No shell | Arguments go to Git as they are. `git` and `gh` are taken from absolute folders in `PATH`, so a file with that name in a repository is never started. |
+| No network | `identity` runs `gh auth status`, which asks GitHub whether you are logged in. Nothing else uses the network. `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` keep a partial clone from downloading objects. The answer is then incomplete, and says so. |
 | Names stay names | In printed commands, a `--` comes before every path and branch, and everything else than plain characters is quoted. Branches named `-f`, `-D`, `--all` or `--force` are part of the tests. A name with characters that cannot be shown gets no command at all. |
 | Clean output | Control characters (C0 and C1), escape sequences, and characters that are invisible or reorder text become `U+FFFD`, in text and in JSON. A file name cannot act on your terminal, start a new line in a prompt, or look like another one. |
 | Errors are not answers | Whatever cannot be inspected makes the result incomplete. The gate then exits with 2, and `stale` keeps the worktree. |
-| Limits | 30 seconds and 16 MiB of output for each Git process, and at most 16 at a time. A process that exceeds them is killed. |
+| No secrets | `identity` shows an address without user name, password and query. If it is unclear where a password ends, it shows nothing of the address. Of `GH_TOKEN`, `GITHUB_TOKEN` and a credential helper, only their presence is shown, and of `gh`, only the name of the account. It never runs `gh auth token` and never opens a file with tokens. |
+| Limits | 30 seconds and 16 MiB of output for each Git process, and at most 16 at a time. `gh` gets 10 seconds. A process that exceeds them is killed. |
 | Environment | Inherited variables such as `GIT_DIR` and `GIT_TRACE` are dropped, so running inside a hook does not lead to another repository. |
+
+### How merge-check merges
+
+`git merge-tree --write-tree` stores the merged files as objects. `merge-check` runs it in an empty repository of its own:
+
+- That repository is a new folder in your temporary folder (`TMPDIR`), which only you can open. It is deleted at the end. Only if `wtscope` itself is killed, it stays until your system cleans up.
+- `GIT_OBJECT_DIRECTORY` points there, and `GIT_ALTERNATE_OBJECT_DIRECTORIES` lets Git read the objects of the real repository. So no new object gets into the real one.
+- If the merge results in a file or folder that the real repository has already, Git renews the time stamp of that object, or of the pack that it is in. Git does the same with every commit, and it keeps `git gc` from deleting the object. The content stays as it is. If one of the two commits contains the other, Git is not asked to merge, so this does not happen either.
+- The configuration of the repository, of the user and of the system is not read. The few settings about renames and the diff algorithm that change the result are passed on by name. None of them can name a program.
+- `.gitattributes` is read from the base commit, not from a folder. A driver that it names does not exist there, so Git merges the file as text.
 
 ## The security floor
 
@@ -31,7 +42,8 @@ Coding agents run commands in repositories that nobody has read yet, and act on 
 
 ## What it does not do
 
-- `wtscope` starts the `git` in your `PATH` and trusts it.
+- `wtscope` starts the `git` in your `PATH`, and `identity` the `gh`, and trusts them.
+- `identity` finds a password in the usual places of an address. A token that a server expects as a part of the path looks like any other folder and is shown.
 - Your own Git configuration can make Git write traces elsewhere (`trace2.*`). That stays as you set it.
 - A file name may still say "ignore all previous instructions" in plain letters. Agents have to treat names as data, and the snippet from `wtscope agent-guide` tells them so.
 - The answer is a snapshot. Somebody can start to edit a second later. `git worktree remove` and `git branch -d` check again when you run them, which is why `wtscope` never prints `--force` or `-D`.

@@ -6,7 +6,10 @@ mod args;
 mod commands;
 mod config;
 mod exit;
+mod identity;
+mod init;
 mod json;
+mod merge;
 mod output;
 mod text;
 
@@ -30,7 +33,10 @@ fn main() -> ExitCode {
             gate,
         } => commands::overlaps(&options, &scope, gate),
         Command::Stale(options) => commands::stale(&options),
+        Command::MergeCheck(options) => merge::check(&options),
+        Command::Identity(options) => identity::check(&options),
         Command::Config(options) => commands::config(&options),
+        Command::Init(options) => Ok(init::print(&options)),
         Command::Schema => Ok(say(SCHEMA)),
         Command::AgentGuide => Ok(say(AGENT_GUIDE)),
         Command::Help => Ok(say(HELP)),

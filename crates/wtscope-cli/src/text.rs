@@ -11,12 +11,12 @@ use wtscope_core::{
 const MAX_IGNORED: usize = 3;
 
 /// `1 file`, `2 files`.
-fn count(n: usize, what: &str) -> String {
+pub(crate) fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Rows with aligned columns. The last column can be as wide as it likes.
-fn table(rows: &[Vec<String>]) -> String {
+pub(crate) fn table(rows: &[Vec<String>]) -> String {
     let width = |column: usize| {
         let cells = rows.iter().filter_map(|row| row.get(column));
         cells
@@ -101,7 +101,8 @@ fn headline(repo: &Repo, overlaps: &Overlaps, worktrees: usize) -> String {
     )
 }
 
-fn more(total: usize, shown: usize) -> String {
+/// What is said instead of the rest of a long list.
+pub(crate) fn more(total: usize, shown: usize) -> String {
     if total > shown {
         format!("+{} more, see --json\n", total - shown)
     } else {

@@ -24,7 +24,8 @@ fn open(options: &Options) -> Result<(Config, Repo)> {
     Ok((config, repo))
 }
 
-fn root(options: &Options) -> PathBuf {
+/// The folder that all of it is about.
+pub(crate) fn root(options: &Options) -> PathBuf {
     options.root.clone().unwrap_or_else(|| PathBuf::from("."))
 }
 

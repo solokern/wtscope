@@ -429,10 +429,11 @@ fn the_newer_format_for_branches_works_as_well() {
     {
         return; // Git before 2.45
     }
-    // `git log` can be told to check signatures, and would run this program.
+    // `git log` can be told to check signatures, and would run this program. It reads all of its
+    // input, because Git gives up on one that ends before that.
     let sprung = s.path("sprung");
     let trap = format!(
-        "#!/bin/sh\ntouch '{}'\nprintf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n\
+        "#!/bin/sh\ntouch '{}'\ncat > /dev/null\nprintf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n\
         printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n'\n",
         sprung.display()
     );
