@@ -102,7 +102,8 @@ jobs:
           echo "$GIT_SHA256  git.tar.gz" | sha256sum --check
           tar xzf git.tar.gz --strip-components 1
           options=(prefix="$RUNNER_TEMP/old" NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_OPENSSL=1 NO_PERL=1 NO_PYTHON=1 NO_TCLTK=1)
-          make --silent -j"$(nproc)" "${options[@]}" install
+          # GCC 15 defaults to C23, where `thread_local` is a keyword. Git 2.31 has a variable of that name.
+          make --silent -j"$(nproc)" "${options[@]}" CFLAGS="-O2 -std=gnu11" install
           echo "$RUNNER_TEMP/old/bin" >> "$GITHUB_PATH"
       - run: git --version && cargo test --workspace --locked
 
