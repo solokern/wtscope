@@ -5,6 +5,7 @@ mod common;
 use common::{Sandbox, overlaps};
 use serde_json::Value;
 use std::{fs, os::unix::fs::symlink, path::Path};
+use wtscope_core::{Query, Repo, Scope};
 
 /// Which of `git status` and `git diff-tree` got which paths.
 fn traced(s: &Sandbox, args: &[&str]) -> Vec<String> {
@@ -199,6 +200,27 @@ fn names_with_accents_are_found_in_both_forms() {
         assert_eq!(want.len(), 1, "{name:?}");
         assert_eq!(overlaps(&ask(&s, &[name])), want, "{name:?}");
     }
+}
+
+/// The shell cannot pass such a path, but who uses the library can. No file has that name, and that
+/// is an answer and not a failure.
+#[test]
+fn a_path_with_a_zero_byte_is_one_that_nobody_has_changed() {
+    let s = Sandbox::new();
+    for name in ["one", "two"] {
+        s.worktree_with(name, "a.txt", name);
+        s.write(&format!("{name}/b.txt"), name);
+    }
+    let repo = Repo::discover(&Query::new(s.path("one"))).unwrap();
+    let count = |paths: &[&str]| {
+        let paths = paths.iter().map(Into::into).collect();
+        let found = repo.overlaps(&Scope::Paths(paths)).unwrap();
+        assert!(found.is_complete(), "{:?}", found.problems);
+        found.files.len()
+    };
+    assert_eq!(count(&["a\0b"]), 0);
+    assert_eq!(count(&["a.txt\0", "b.txt"]), 1);
+    assert_eq!(count(&["a.txt", "b.txt"]), 2);
 }
 
 #[test]

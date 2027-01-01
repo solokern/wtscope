@@ -60,7 +60,8 @@ pub(crate) struct Git {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Filters {
     off: Vec<OsString>,
-    /// Another worktree may have different ones, because an include has a condition.
+    /// Another worktree may have different ones, because an include has a condition or because some of
+    /// these may come from the `config.worktree` of the worktree that was asked.
     pub(crate) vary: bool,
     /// The user has turned on the monitor that is a part of Git. Any other value of
     /// `core.fsmonitor` may be a program, and then this is `false`. See [`crate::monitor`].

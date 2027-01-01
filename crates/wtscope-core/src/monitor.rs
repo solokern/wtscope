@@ -28,28 +28,52 @@ const SOCKET: &str = "fsmonitor--daemon.ipc";
 /// A socket that is there proves nothing: it outlives a crash and a restart of the computer. Only on
 /// macOS, where this was tested.
 pub(crate) fn is_running(git_dir: &Path) -> bool {
-    // A link could lead to the socket of any other program, and Git would talk to that one.
-    let is_socket = |meta: Metadata| meta.file_type().is_socket();
-    cfg!(target_os = "macos")
-        && git_dir.join(SOCKET).symlink_metadata().is_ok_and(is_socket)
-        && short(git_dir).is_some_and(|folder| UnixStream::connect(folder.join(SOCKET)).is_ok())
+    let socket = git_dir.join(SOCKET).symlink_metadata();
+    let (true, Ok(folder), Ok(socket)) = (cfg!(target_os = "macos"), git_dir.metadata(), socket)
+    else {
+        return false;
+    };
+    is_trusted(&socket, &folder) && UnixStream::connect(short(&folder).join(SOCKET)).is_ok()
+}
+
+/// Whether this can be the socket of a monitor that the owner of the folder has started. A link could
+/// lead to any other program, and Git would talk to that one. Somebody else may be able to write into
+/// a shared repository, but does not get to say what has changed.
+fn is_trusted(socket: &Metadata, folder: &Metadata) -> bool {
+    socket.file_type().is_socket() && socket.uid() == folder.uid()
 }
 
 /// Another path to the same folder. The address of a socket has room for about a hundred bytes, which
 /// the folder of a linked worktree often exceeds, and macOS also finds a folder by its number.
-fn short(folder: &Path) -> Option<PathBuf> {
-    let meta = folder.metadata().ok()?;
-    Some(PathBuf::from(format!(
-        "/.vol/{}/{}",
-        meta.dev(),
-        meta.ino()
-    )))
+fn short(folder: &Metadata) -> PathBuf {
+    PathBuf::from(format!("/.vol/{}/{}", folder.dev(), folder.ino()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, process::Command};
+    use std::{fs, os::unix::net::UnixListener, process::Command};
+
+    #[test]
+    fn only_a_socket_of_the_owner_of_the_folder_is_trusted() {
+        // Short, because the name of a socket has to be.
+        let path = std::env::temp_dir().join(format!("wts-{}", std::process::id()));
+        let _listener = UnixListener::bind(&path).unwrap();
+        let link = path.with_extension("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        let look = |path: &Path| path.symlink_metadata().unwrap();
+        let (socket, linked) = (look(&path), look(&link));
+        fs::remove_file(link).unwrap();
+        fs::remove_file(&path).unwrap();
+        let program = std::env::current_exe().unwrap();
+        let ours = look(program.parent().unwrap());
+        assert!(is_trusted(&socket, &ours));
+        assert!(!is_trusted(&linked, &ours));
+        assert!(!is_trusted(&look(&program), &ours));
+        // A folder that belongs to somebody else, unless it is root who runs the tests.
+        let root = look(Path::new("/"));
+        assert_eq!(is_trusted(&socket, &root), socket.uid() == root.uid());
+    }
 
     /// A monitor can end between the look at its socket and the question. Even then, Git must not
     /// start another one.

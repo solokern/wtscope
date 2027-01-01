@@ -61,6 +61,11 @@ pub(crate) fn git_dir(worktree: &Path) -> Option<PathBuf> {
     Some(worktree.join(OsStr::from_bytes(target)))
 }
 
+/// Whether there may be settings that only this worktree has, in the file for `git config --worktree`.
+pub(crate) fn has_own_settings(git_dir: &Path) -> bool {
+    git_dir.join("config.worktree").exists()
+}
+
 /// A small regular file, or `None` for anything else.
 pub(crate) fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
     if !path.metadata().ok()?.is_file() {

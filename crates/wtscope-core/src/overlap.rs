@@ -259,11 +259,13 @@ impl Filter {
     }
 }
 
-/// Whether Git finds the same files for this path as [`is_in`]. It does not know an empty one. And on
-/// macOS, it composes accents in its arguments, so it would miss a name in which they are apart.
+/// Whether Git finds the same files for this path as [`is_in`]. It does not know an empty one, and one
+/// with a zero byte cannot be an argument. And on macOS, it composes accents in its arguments, so it
+/// would miss a name in which they are apart.
 fn is_same_for_git(path: &Name) -> bool {
     let bytes = path.as_bytes();
-    !bytes.is_empty() && (bytes.is_ascii() || !cfg!(target_os = "macos"))
+    let is_argument = !bytes.is_empty() && !bytes.contains(&0);
+    is_argument && (bytes.is_ascii() || !cfg!(target_os = "macos"))
 }
 
 /// Whether `file` is `path` or lies below it. An empty path is the whole worktree.
@@ -408,6 +410,8 @@ mod tests {
         assert_eq!(paths(&["src", ""]), 0);
         let is_rewritten = cfg!(target_os = "macos");
         assert_eq!(paths(&["cafe\u{301}"]), usize::from(!is_rewritten));
+        // No argument of a program can hold a zero byte.
+        assert_eq!(paths(&["src", "a\0b"]), 0);
         assert_eq!(paths(&["x"; MAX_PATHS + 1]), 0);
         assert_eq!(Filter::All.paths_for_git(), []);
         assert_eq!(Filter::Current(0).paths_for_git(), []);
