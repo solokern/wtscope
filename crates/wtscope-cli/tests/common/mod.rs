@@ -162,12 +162,17 @@ impl Sandbox {
     /// The Git commands that a run starts. Git writes them down if the user's own configuration asks
     /// for it.
     pub fn commands(&self, args: &[&str]) -> Vec<String> {
+        self.commands_in("repo", args)
+    }
+
+    /// The same for a run in this folder.
+    pub fn commands_in(&self, folder: &str, args: &[&str]) -> Vec<String> {
         let trace = self.path("trace");
         let _ = fs::remove_file(&trace);
         let settings = fs::read_to_string(self.path(".gitconfig")).unwrap();
         let target = format!("[trace2]\nperfTarget = {}\n", trace.display());
         self.write(".gitconfig", &format!("{settings}{target}"));
-        let ran = self.run(args);
+        let ran = self.run_in(folder, args);
         self.write(".gitconfig", &settings);
         assert!(ran.code < 2, "{}", ran.err);
         let text = fs::read_to_string(&trace).unwrap();
@@ -260,6 +265,8 @@ pub fn changes(before: &Snapshot, after: &Snapshot) -> Vec<String> {
     let mut changed: Vec<_> = changed
         .map(|path| String::from_utf8_lossy(path).into_owned())
         .collect();
+    // A path that is in both is there twice.
+    changed.sort();
     changed.dedup();
     changed
 }

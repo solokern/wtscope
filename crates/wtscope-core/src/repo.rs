@@ -4,6 +4,7 @@ use crate::{
     Base, BaseChoice, Error, Name, Result, Worktree, base,
     git::{Filters, Git},
     pool::join,
+    state::has_own_settings,
     worktree::{self, canonical},
 };
 use std::{
@@ -84,12 +85,15 @@ impl Repo {
             let is_current = |w: &Worktree| canonical(w.path.as_path()) == top;
             worktrees.iter().position(is_current)
         });
+        let (base, mut filters) = (base?, filters?);
+        // They were read in this worktree, and what only holds here must not reach the others.
+        filters.vary |= has_own_settings(&folders.own);
         Ok(Self {
             worktrees,
             current,
-            base: base?,
+            base,
             git,
-            filters: filters?,
+            filters,
             root: root.to_owned(),
             common_dir: folders.common,
         })

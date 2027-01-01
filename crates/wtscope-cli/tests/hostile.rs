@@ -325,6 +325,30 @@ fn a_filter_that_only_a_conditional_include_brings_in_does_not_run() {
     }
 }
 
+/// A filter that only the worktree has in which wtscope is called says nothing about the others.
+#[test]
+fn a_filter_of_one_worktree_casts_no_doubt_on_the_others() {
+    let s = Sandbox::new();
+    s.write("repo/.gitattributes", "a.txt filter=foo\n");
+    s.commit("repo", "attributes");
+    s.git("repo", &["config", "extensions.worktreeConfig", "true"]);
+    for name in ["one", "two"] {
+        s.worktree(name);
+        s.write(&format!("{name}/a.txt"), name);
+    }
+    s.git("two", &["config", "--worktree", "filter.foo.clean", "cat"]);
+    for folder in ["two", "one", "repo"] {
+        for command in ["overlaps", "stale"] {
+            let found = s.json_in(folder, &[command]);
+            let notes = found["notes"].as_array().unwrap();
+            assert_eq!(notes.len(), 1, "{command} in {folder}: {notes:?}");
+            // The star marks the current one.
+            let note = notes[0].as_str().unwrap().replace('*', "");
+            assert!(note.starts_with("two: "), "{command} in {folder}: {note}");
+        }
+    }
+}
+
 #[test]
 fn programs_of_a_submodule_do_not_run_either() {
     let s = Sandbox::new();

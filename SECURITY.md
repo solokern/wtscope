@@ -27,7 +27,7 @@ Coding agents run commands in repositories that nobody has read yet, and act on 
 
 - The value that counts for this worktree is the word `true` and nothing else. A path, `sh -c ...`, `true; x` and even `yes` or `1` turn it off.
 - `core.fsmonitorHookVersion` is not set anywhere. Only a program needs it.
-- You have started the monitor already. Its socket in the Git folder of the worktree must be a socket and not a link, and somebody must answer there. A socket that is left over from a crash does not count, because Git would start a new monitor then.
+- You have started the monitor already. Its socket in the Git folder of the worktree must be a socket and not a link, it must belong to the owner of that folder, and somebody must answer there. A socket that is left over from a crash does not count, because Git would start a new monitor then.
 - `git version --build-options` says that Git has such a monitor. Before Git 2.36, `true` was the name of a program.
 - The system is macOS, the only one where this was tested.
 

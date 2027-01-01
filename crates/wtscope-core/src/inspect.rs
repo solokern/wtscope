@@ -249,7 +249,7 @@ impl Crew<'_> {
 /// Filters are looked up once, unless this worktree may have settings of its own, from a file or
 /// from an include with a condition.
 fn filters_of<'a>(repo: &'a Repo, worktree: &Path) -> Result<Cow<'a, Filters>> {
-    let own_settings = || git_dir(worktree).is_some_and(|dir| dir.join("config.worktree").exists());
+    let own_settings = || git_dir(worktree).is_some_and(|dir| state::has_own_settings(&dir));
     if repo.filters.vary || own_settings() {
         return repo.git.filters(worktree).map(Cow::Owned);
     }

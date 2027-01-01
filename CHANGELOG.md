@@ -14,6 +14,11 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 
 - The file system monitor of Git is used if it is running already (macOS). `wtscope` never starts one, and a program in `core.fsmonitor` still never runs. See [SECURITY.md](SECURITY.md#the-file-system-monitor).
 
+### Fixed
+
+- A filter from the `config.worktree` of the worktree in which `wtscope` is called no longer puts a note on all the others.
+- In the library, a path with a zero byte overlaps with nothing, instead of ending in an incomplete answer.
+
 ## 0.1.0 - 2026-12-31
 
 First release.

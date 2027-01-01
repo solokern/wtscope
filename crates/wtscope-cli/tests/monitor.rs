@@ -63,13 +63,47 @@ impl Large {
 
     /// How many worktrees had their monitor asked.
     fn asked(&self, args: &[&str]) -> usize {
-        let commands = self.0.commands(args);
-        let asks = commands
-            .iter()
-            .filter(|line| line.contains("core.fsmonitor=true"));
-        // Never without the setting that keeps Git from starting one.
-        asks.inspect(|line| assert!(line.contains("fsmonitor.ipcThreads=0"), "{line}"))
-            .count()
+        self.asks("repo", args).len()
+    }
+
+    /// The Git commands that asked a monitor, in a run from this folder.
+    fn asks(&self, from: &str, args: &[&str]) -> Vec<String> {
+        let mut commands = self.0.commands_in(from, args);
+        commands.retain(|line| line.contains("core.fsmonitor=true"));
+        for line in &commands {
+            // Never without the setting that keeps Git from starting one.
+            assert!(line.contains("fsmonitor.ipcThreads=0"), "{line}");
+        }
+        commands
+    }
+
+    /// From wherever wtscope is called, exactly the monitors of these worktrees are asked, and the
+    /// others do not even get a new time stamp.
+    fn assert_only(&self, want: &[&str], when: &str) {
+        let s = &self.0;
+        let cookies = |folder: &str| {
+            let socket = self.socket(folder);
+            let cookies = socket.with_file_name("fsmonitor--daemon").join("cookies");
+            cookies.to_str().unwrap().to_owned()
+        };
+        let mut traces: Vec<_> = want.iter().map(|folder| cookies(folder)).collect();
+        traces.sort();
+        for from in FOLDERS {
+            let asks = self.asks(from, &["overview"]);
+            let is_asked = |folder: &&str| {
+                let at = format!(" -C {} ", s.path(folder).display());
+                asks.iter().any(|line| line.contains(&at))
+            };
+            let asked: Vec<_> = FOLDERS.into_iter().filter(is_asked).collect();
+            assert_eq!(asked, want, "{when}, from {from}");
+            assert_eq!(asks.len(), want.len(), "{when}, from {from}");
+            let before = snapshot(&s.0);
+            for args in COMMANDS {
+                assert_eq!(s.json_in(from, args)["complete"], true, "{when}");
+            }
+            let changes = changes(&before, &snapshot(&s.0));
+            assert_eq!(changes, traces, "{when}, from {from}");
+        }
     }
 
     /// The answer of Git without a monitor, whatever the other configuration says.
@@ -272,6 +306,45 @@ fn no_program_runs_in_the_place_of_a_monitor() {
         assert_quiet(3, condition);
         s.git("repo", &["config", "--unset", &key]);
     }
+}
+
+/// wtscope reads the settings where it is called. What only holds there must not reach the others.
+#[test]
+fn a_setting_of_one_worktree_is_not_one_of_the_others() {
+    let large = Large::new();
+    let s = &large.0;
+    large.start();
+    // Everybody has a monitor, and an index that says so. Only the settings are in the way.
+    for folder in FOLDERS {
+        s.git(folder, &["-c", "core.fsmonitor=true", "status"]);
+        s.git(folder, &["-c", "core.fsmonitor=true", "status"]);
+    }
+    s.git("repo", &["config", "extensions.worktreeConfig", "true"]);
+    let set = |folder: &str, value: &str| {
+        s.git(folder, &["config", "--worktree", "core.fsmonitor", value]);
+    };
+    let unset = |folder: &str| {
+        let args = ["config", "--worktree", "--unset", "core.fsmonitor"];
+        s.git(folder, &args);
+        // Without the file, this worktree looks like one that never had settings of its own.
+        let file = large.socket(folder).with_file_name("config.worktree");
+        fs::remove_file(file).unwrap();
+    };
+
+    s.git("repo", &["config", "core.fsmonitor", "false"]);
+    set("two", "true");
+    large.assert_only(&["two"], "on in a linked one");
+    unset("two");
+
+    s.git("repo", &["config", "core.fsmonitor", "true"]);
+    set("two", "false");
+    large.assert_only(&["repo", "one", "three"], "off in a linked one");
+    unset("two");
+
+    s.git("repo", &["config", "--unset", "core.fsmonitor"]);
+    set("repo", "true");
+    assert!(s.path("repo/.git/config.worktree").exists());
+    large.assert_only(&["repo"], "on in the main one");
 }
 
 #[test]
