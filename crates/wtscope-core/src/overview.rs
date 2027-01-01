@@ -41,6 +41,7 @@ impl Repo {
             self,
             |_| true,
             Detail::Files,
+            &[],
             || {
                 self.base.as_ref().map(|base| {
                     history::behind(

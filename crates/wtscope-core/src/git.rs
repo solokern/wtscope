@@ -18,10 +18,12 @@ use std::{
 pub(crate) const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 
 /// Read-only, and no programs that a configuration file names. `-c` beats every such file.
-const ALWAYS: [&str; 6] = [
+const ALWAYS: [&str; 7] = [
     // Otherwise `git status` writes a refreshed index.
     "--no-optional-locks",
     "--no-pager",
+    // A path is a path, also if it starts with `:(glob)` or has a `*` in it.
+    "--literal-pathspecs",
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -37,9 +39,11 @@ const KEPT: [&str; 4] = [
     "GIT_EXEC_PATH",
 ];
 
-/// Drivers that run a program on the content of a file, and includes with any condition. Whether
-/// `gitdir:`, `onbranch:` or one that a later Git adds holds can differ from worktree to worktree.
-const FILTERS: &str = r"^(filter\..*\.(clean|process|required)|includeif\..*)$";
+/// Drivers that run a program on the content of a file, includes with any condition, and whether to
+/// use a file system monitor. Whether `gitdir:`, `onbranch:` or one that a later Git adds holds can
+/// differ from worktree to worktree.
+const FILTERS: &str =
+    r"^(filter\..*\.(clean|process|required)|includeif\..*|core\.fsmonitor(hookversion)?)$";
 
 /// A Git program and the limits for each of its runs.
 #[derive(Clone, Debug)]
@@ -58,11 +62,21 @@ pub(crate) struct Filters {
     off: Vec<OsString>,
     /// Another worktree may have different ones, because an include has a condition.
     pub(crate) vary: bool,
+    /// The user has turned on the monitor that is a part of Git. Any other value of
+    /// `core.fsmonitor` may be a program, and then this is `false`. See [`crate::monitor`].
+    pub(crate) monitored: bool,
 }
 
 impl Filters {
     pub(crate) fn any(&self) -> bool {
         !self.off.is_empty()
+    }
+
+    /// The same with more settings for one run.
+    pub(crate) fn with(&self, settings: &[&str]) -> Self {
+        let mut filters = self.clone();
+        filters.off.extend(settings.iter().map(OsString::from));
+        filters
     }
 }
 
@@ -181,18 +195,40 @@ impl Git {
     /// Which filter drivers are configured. Git LFS is one of them. They are programs that
     /// `git status` would run, and they may write.
     pub(crate) fn filters(&self, dir: &Path) -> Result<Filters> {
-        let args = ["config", "-z", "--name-only", "--get-regexp", FILTERS].map(OsStr::new);
+        let args = ["config", "-z", "--get-regexp", FILTERS].map(OsStr::new);
         let done = self.finish(dir, &Filters::default(), &args, Vec::new())?;
         if done.code == Some(1) && done.stdout.is_empty() {
             return Ok(Filters::default());
         }
         parse_filters(&success(&args, done)?)
     }
+
+    /// Whether this Git has a file system monitor of its own. For one before 2.36, `true` is the name
+    /// of a program to ask.
+    pub(crate) fn has_monitor(&self, dir: &Path) -> bool {
+        let about = self.run(dir, &["version", "--build-options"]);
+        about.is_ok_and(|about| {
+            let mut lines = about.split(|b| *b == b'\n');
+            lines.any(|line| line == b"feature: fsmonitor--daemon")
+        })
+    }
 }
 
+/// Reads records of a key, a line break and a value. Without a `=` in the file, there is only a key.
 fn parse_filters(output: &[u8]) -> Result<Filters> {
     let mut filters = Filters::default();
-    for key in output.split(|b| *b == 0).filter(|key| !key.is_empty()) {
+    let (mut monitors, mut has_hook_version) = (Vec::new(), false);
+    for record in output.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let mut parts = record.splitn(2, |b| *b == b'\n');
+        let (key, value) = (parts.next().unwrap_or_default(), parts.next());
+        if key == b"core.fsmonitor" {
+            monitors.push(value);
+            continue;
+        }
+        if key == b"core.fsmonitorhookversion" {
+            has_hook_version = true;
+            continue;
+        }
         if !key.starts_with(b"filter.") {
             filters.vary = true;
             continue;
@@ -209,6 +245,10 @@ fn parse_filters(output: &[u8]) -> Result<Filters> {
         let setting = OsString::from(OsStr::from_bytes(&[key, value].concat()));
         filters.off.extend(["-c".into(), setting]);
     }
+    // The last one counts. But that is the one of `ALWAYS`, so look at the one before. Git knows more
+    // words for it than `true`, but this one is beyond doubt. The version only matters for programs.
+    let is_ours = monitors.pop() == Some(Some(b"false"));
+    filters.monitored = is_ours && !has_hook_version && monitors.pop() == Some(Some(b"true"));
     Ok(filters)
 }
 
@@ -251,7 +291,9 @@ mod tests {
 
     #[test]
     fn filters_are_turned_off_by_name() {
-        let filters = parse_filters(b"filter.lfs.clean\0filter.lfs.required\0filter.a b.process\0");
+        let filters = parse_filters(
+            b"filter.lfs.clean\ngit-lfs clean\0filter.lfs.required\0filter.a b.process\nx\ny=z\0",
+        );
         let filters = filters.unwrap();
         let want = [
             "-c",
@@ -270,10 +312,45 @@ mod tests {
             "gitdir/i:~/X/",
             "hasconfig:remote.*.url:x",
         ] {
-            let key = format!("includeif.{condition}.path\0");
+            let key = format!("includeif.{condition}.path\n/x\0");
             assert!(parse_filters(key.as_bytes()).unwrap().vary, "{condition}");
         }
-        assert!(parse_filters(b"filter.a=b.clean\0").is_err());
+        assert!(parse_filters(b"filter.a=b.clean\nx\0").is_err());
+    }
+
+    #[test]
+    fn only_the_word_true_turns_the_monitor_on() {
+        for (output, want) in [
+            ("core.fsmonitor\ntrue\0", true),
+            ("core.fsmonitor\n/tmp/evil\0core.fsmonitor\ntrue\0", true),
+            ("core.fsmonitor\ntrue\0core.fsmonitor\n/tmp/evil\0", false),
+            (
+                "core.fsmonitor\ntrue\0core.fsmonitorhookversion\n2\0",
+                false,
+            ),
+            (
+                "core.fsmonitorhookversion\n2\0core.fsmonitor\ntrue\0",
+                false,
+            ),
+            ("core.fsmonitor\ntrue\n/tmp/evil\0", false),
+            ("core.fsmonitor\ntrue; /tmp/evil\0", false),
+            ("core.fsmonitor\nsh -c true\0", false),
+            ("core.fsmonitor\n true\0", false),
+            ("core.fsmonitor\nTRUE\0", false),
+            ("core.fsmonitor\nyes\0", false),
+            ("core.fsmonitor\nfalse\0", false),
+            ("core.fsmonitor\n\0", false),
+            ("core.fsmonitor\0", false),
+            ("", false),
+        ] {
+            // What the option in `ALWAYS` adds.
+            let all = format!("{output}core.fsmonitor\nfalse\0");
+            let filters = parse_filters(all.as_bytes()).unwrap();
+            assert_eq!(filters.monitored, want, "{output:?}");
+            assert!(!filters.vary && !filters.any(), "{output:?}");
+            let without = parse_filters(output.as_bytes()).unwrap();
+            assert!(!without.monitored, "{output:?}");
+        }
     }
 
     #[test]

@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Changed
+
+- `wtscope overlaps <path>` asks Git only about these paths. With 20,000 files and 8 worktrees, one file takes 24 ms instead of 182 ms.
+- On macOS, only four large worktrees are looked at together, which is faster than all at once.
+- Worktrees that are at the base need no history.
+
+### Added
+
+- The file system monitor of Git is used if it is running already (macOS). `wtscope` never starts one, and a program in `core.fsmonitor` still never runs. See [SECURITY.md](SECURITY.md#the-file-system-monitor).
+
 ## 0.1.0 - 2026-12-31
 
 First release.

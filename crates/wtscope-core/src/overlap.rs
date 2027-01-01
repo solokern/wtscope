@@ -12,6 +12,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// More paths than this take Git longer to compare with each file than to look at the files.
+const MAX_PATHS: usize = 200;
+
 /// Which overlaps are of interest.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Scope {
@@ -115,7 +118,8 @@ impl Repo {
     /// elsewhere. Trouble with a single worktree is not an error but a [`Problem`].
     pub fn overlaps(&self, scope: &Scope) -> Result<Overlaps> {
         let filter = self.filter(scope)?;
-        let (findings, ()) = inspect(self, |_| true, Detail::Files, || ());
+        let paths = filter.paths_for_git();
+        let (findings, ()) = inspect(self, |_| true, Detail::Files, paths, || ());
         Ok(self.compare(&findings, &filter))
     }
 
@@ -231,6 +235,19 @@ pub(crate) enum Filter {
 }
 
 impl Filter {
+    /// The paths that Git has to look at, or none if that is the whole worktree. Each of its answers
+    /// still has to pass [`Self::may_overlap`].
+    fn paths_for_git(&self) -> &[Name] {
+        match self {
+            Self::Paths(_, paths)
+                if paths.len() <= MAX_PATHS && paths.iter().all(is_same_for_git) =>
+            {
+                paths
+            }
+            _ => &[],
+        }
+    }
+
     fn may_overlap(&self, file: &Name, by: &BTreeMap<usize, Found>) -> bool {
         match self {
             Self::All => by.len() > 1,
@@ -242,8 +259,15 @@ impl Filter {
     }
 }
 
+/// Whether Git finds the same files for this path as [`is_in`]. It does not know an empty one. And on
+/// macOS, it composes accents in its arguments, so it would miss a name in which they are apart.
+fn is_same_for_git(path: &Name) -> bool {
+    let bytes = path.as_bytes();
+    !bytes.is_empty() && (bytes.is_ascii() || !cfg!(target_os = "macos"))
+}
+
 /// Whether `file` is `path` or lies below it. An empty path is the whole worktree.
-fn is_in(file: &Name, path: &Name) -> bool {
+pub(crate) fn is_in(file: &Name, path: &Name) -> bool {
     let rest = file.as_bytes().strip_prefix(path.as_bytes());
     path.as_bytes().is_empty() || rest.is_some_and(|rest| matches!(rest.first(), None | Some(b'/')))
 }
@@ -371,6 +395,22 @@ mod tests {
         ] {
             assert_eq!(is_in(&file.into(), &path.into()), want, "{file} {path}");
         }
+    }
+
+    #[test]
+    fn git_gets_the_paths_only_if_it_reads_them_in_the_same_way() {
+        let paths = |paths: &[&str]| {
+            let paths = paths.iter().map(|&path| path.into()).collect();
+            Filter::Paths(0, paths).paths_for_git().len()
+        };
+        assert_eq!(paths(&["src", ":(icase)x", "-x", "a*"]), 4);
+        // The whole worktree, and a name that Git would rewrite on macOS.
+        assert_eq!(paths(&["src", ""]), 0);
+        let is_rewritten = cfg!(target_os = "macos");
+        assert_eq!(paths(&["cafe\u{301}"]), usize::from(!is_rewritten));
+        assert_eq!(paths(&["x"; MAX_PATHS + 1]), 0);
+        assert_eq!(Filter::All.paths_for_git(), []);
+        assert_eq!(Filter::Current(0).paths_for_git(), []);
     }
 
     #[test]

@@ -138,7 +138,9 @@ impl Repo {
             return Err(Error::NoBase(why.to_owned()));
         }
         let is_linked = |i: usize| self.worktrees.get(i).is_some_and(|w| !w.main);
-        let (findings, gone) = inspect(self, is_linked, Detail::Ignored, || self.gone_upstreams());
+        let (findings, gone) = inspect(self, is_linked, Detail::Ignored, &[], || {
+            self.gone_upstreams()
+        });
         let gone = gone.unwrap_or_default();
         let mut stale = Stale::default();
         for (i, (worktree, found)) in self.worktrees.iter().zip(&findings).enumerate() {

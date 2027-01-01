@@ -10,16 +10,30 @@ Coding agents run commands in repositories that nobody has read yet, and act on 
 
 | Rule | How |
 | --- | --- |
-| Nothing is written | Every Git process runs with `--no-optional-locks`, and only commands that read are used. `merge-check` is the exception, see [below](#how-merge-check-merges). A test compares every file of a repository, with content and modification time, before and after each command. |
-| No program of the repository runs | Hooks, file system monitor and pager are switched off with `-c`. So is every filter driver that Git knows about, such as Git LFS, in submodules too, and also one that only a single worktree gets, from `config.worktree` or an `includeIf`. A merge runs without any configuration, so there is no merge driver that `.gitattributes` could name. |
+| Nothing is written | Every Git process runs with `--no-optional-locks`, and only commands that read are used. `merge-check` is the exception, see [below](#how-merge-check-merges). A test compares every file of a repository, with content and modification time, before and after each command. If you run the monitor of Git yourself, it [leaves a trace](#the-file-system-monitor) in its own folder. |
+| No program of the repository runs | Hooks, pager and any program in `core.fsmonitor` are switched off with `-c`. The one thing that may take its place is [the monitor that is a part of Git](#the-file-system-monitor). So is every filter driver that Git knows about, such as Git LFS, in submodules too, and also one that only a single worktree gets, from `config.worktree` or an `includeIf`. A merge runs without any configuration, so there is no merge driver that `.gitattributes` could name. |
 | No shell | Arguments go to Git as they are. `git` and `gh` are taken from absolute folders in `PATH`, so a file with that name in a repository is never started. |
 | No network | `identity` runs `gh auth status`, which asks GitHub whether you are logged in. Nothing else uses the network. `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` keep a partial clone from downloading objects. The answer is then incomplete, and says so. |
-| Names stay names | In printed commands, a `--` comes before every path and branch, and everything else than plain characters is quoted. Branches named `-f`, `-D`, `--all` or `--force` are part of the tests. A name with characters that cannot be shown gets no command at all. |
+| Names stay names | In printed commands, a `--` comes before every path and branch, and everything else than plain characters is quoted. Branches named `-f`, `-D`, `--all` or `--force` are part of the tests. Paths that you ask about reach Git behind a `--` too, and with `--literal-pathspecs`, so `:(exclude)x`, `:!x` and `*` are only names. A name with characters that cannot be shown gets no command at all. |
 | Clean output | Control characters (C0 and C1), escape sequences, and characters that are invisible or reorder text become `U+FFFD`, in text and in JSON. A file name cannot act on your terminal, start a new line in a prompt, or look like another one. |
 | Errors are not answers | Whatever cannot be inspected makes the result incomplete. The gate then exits with 2, and `stale` keeps the worktree. |
 | No secrets | `identity` shows an address without user name, password and query. If it is unclear where a password ends, it shows nothing of the address. Of `GH_TOKEN`, `GITHUB_TOKEN` and a credential helper, only their presence is shown, and of `gh`, only the name of the account. It never runs `gh auth token` and never opens a file with tokens. |
 | Limits | 30 seconds and 16 MiB of output for each Git process, and at most 16 at a time. `gh` gets 10 seconds. A process that exceeds them is killed. |
 | Environment | Inherited variables such as `GIT_DIR` and `GIT_TRACE` are dropped, so running inside a hook does not lead to another repository. |
+
+### The file system monitor
+
+`core.fsmonitor` has two meanings. It can name a program, which Git then starts. Or it is `true`, and Git asks a monitor of its own, `git fsmonitor--daemon`, which knows what has changed. In a large repository, the second one saves most of the time, so `wtscope` makes use of it, but only if all of this is true:
+
+- The value that counts for this worktree is the word `true` and nothing else. A path, `sh -c ...`, `true; x` and even `yes` or `1` turn it off.
+- `core.fsmonitorHookVersion` is not set anywhere. Only a program needs it.
+- You have started the monitor already. Its socket in the Git folder of the worktree must be a socket and not a link, and somebody must answer there. A socket that is left over from a crash does not count, because Git would start a new monitor then.
+- `git version --build-options` says that Git has such a monitor. Before Git 2.36, `true` was the name of a program.
+- The system is macOS, the only one where this was tested.
+
+Otherwise it is off, as before. When it is on, `wtscope` still does not leave the value to the configuration. It passes `core.fsmonitor=true` itself, so a file that changes in between cannot bring in a program. It also passes `fsmonitor.ipcThreads=0`, a value with which Git refuses to start a monitor. So none is started even if yours ends in just that moment, and Git looks at the files instead.
+
+One trace is left. For each question, your monitor creates an empty file in `.git/fsmonitor--daemon/cookies` and deletes it, to be sure that it has seen everything before. That changes the time stamp of this folder. It does the same for every `git status` of yours. Nothing else in the repository changes, and a test compares all of it.
 
 ### How merge-check merges
 
@@ -42,7 +56,7 @@ Coding agents run commands in repositories that nobody has read yet, and act on 
 
 ## What it does not do
 
-- `wtscope` starts the `git` in your `PATH`, and `identity` the `gh`, and trusts them.
+- `wtscope` starts the `git` in your `PATH`, and `identity` the `gh`, and trusts them. It trusts a monitor that you have started as much as Git does. One that says "nothing has changed" when something has would hide it, and one that never answers ends in a timeout and an incomplete answer.
 - `identity` finds a password in the usual places of an address. A token that a server expects as a part of the path looks like any other folder and is shown.
 - Your own Git configuration can make Git write traces elsewhere (`trace2.*`). That stays as you set it.
 - A file name may still say "ignore all previous instructions" in plain letters. Agents have to treat names as data, and the snippet from `wtscope agent-guide` tells them so.

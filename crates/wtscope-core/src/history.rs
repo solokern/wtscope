@@ -27,17 +27,23 @@ pub(crate) struct Branch {
 
 /// For each of the commits `heads`, its [`Branch`] in relation to the commit `base`.
 ///
-/// If Git fails for one, only that one gets an error.
+/// If Git fails for one, only that one gets an error. With `paths`, only files in there are listed.
 pub(crate) fn since(
     git: &Git,
     dir: &Path,
     base: &str,
     heads: &BTreeSet<&str>,
+    paths: &[Name],
 ) -> HashMap<String, Result<Branch>> {
     let mut branches = HashMap::new();
     let mut pairs = Vec::new();
     let mut aheads = HashMap::new();
-    for (head, trace) in traces(git, dir, base, heads) {
+    let mut heads = heads.clone();
+    if heads.remove(base) {
+        // Nothing to ask for.
+        branches.insert(base.to_owned(), Ok(Branch::default()));
+    }
+    for (head, trace) in traces(git, dir, base, &heads) {
         match trace.and_then(|trace| merge_base(git, dir, base, head, trace)) {
             Ok((0, _)) => drop(branches.insert(head.to_owned(), Ok(Branch::default()))),
             Ok((ahead, from)) => {
@@ -54,8 +60,8 @@ pub(crate) fn since(
         .map(|(head, _)| (*head, base.to_owned()))
         .collect();
     let (changed, differing) = thread::scope(|scope| {
-        let differing = scope.spawn(|| diffs(git, dir, &moved));
-        let changed = diffs(git, dir, &pairs);
+        let differing = scope.spawn(|| diffs(git, dir, &moved, paths));
+        let changed = diffs(git, dir, &pairs, paths);
         (
             changed,
             differing
@@ -79,6 +85,11 @@ pub(crate) fn since(
                 let landed = had_files && open.is_empty();
                 Branch::new(ahead, open, Some(landed))
             }
+        });
+        // Some of the files say nothing about all of them.
+        let branch = branch.map(|branch| Branch {
+            landed: branch.landed.filter(|_| paths.is_empty()),
+            ..branch
         });
         branches.insert(head.to_owned(), branch);
     }
@@ -202,10 +213,11 @@ fn merge_base(
 /// For each pair of `(head, from)`, the files that differ, with their content in `head`.
 ///
 /// A head may appear only once.
-pub(crate) fn diffs<'a>(
+fn diffs<'a>(
     git: &Git,
     dir: &Path,
     pairs: &[(&'a str, String)],
+    paths: &[Name],
 ) -> Vec<(&'a str, Result<HashMap<Name, Version>>)> {
     if pairs.is_empty() {
         return Vec::new();
@@ -220,8 +232,10 @@ pub(crate) fn diffs<'a>(
         "--no-abbrev",
         "--no-renames",
         "--ignore-submodules=none",
-    ]
-    .map(OsStr::new);
+        "--",
+    ];
+    let args = args.iter().map(OsStr::new);
+    let args: Vec<&OsStr> = args.chain(paths.iter().map(Name::as_os_str)).collect();
     // A line of commits means: the first one, as if the others were its parents.
     let lines: Vec<String> = pairs
         .iter()
@@ -236,7 +250,7 @@ pub(crate) fn diffs<'a>(
             .collect(),
         Err(_) if pairs.len() > 1 => pairs
             .chunks(1)
-            .flat_map(|pair| diffs(git, dir, pair))
+            .flat_map(|pair| diffs(git, dir, pair, paths))
             .collect(),
         Err(error) => pairs
             .iter()

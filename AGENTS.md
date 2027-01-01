@@ -22,7 +22,9 @@ All but the last must pass before a commit.
 - `stale` errs on the side of keeping. A new reason to keep a worktree is fine, a new way to call one safe needs a test that tries to lose data.
 - Whatever comes out of a repository is a `Name`. It reaches the output only through `Display`, which removes control characters, and it goes behind a `--` in a command.
 - A new key in `.wtscope.toml` is a security decision. See the security floor in [SECURITY.md](SECURITY.md).
-- One Git process per worktree, and a fixed number for the repository. More than that needs a measurement. A second one lists the filters where a `config.worktree` or an `includeIf` may add some. Never skip it: a filter that is not listed runs.
+- One Git process per worktree, and a fixed number for the repository. More than that needs a measurement. With the monitor, a second one lists the files in new folders, if there are any. A second one lists the filters where a `config.worktree` or an `includeIf` may add some. Never skip it: a filter that is not listed runs.
+- `core.fsmonitor` is `false`, or `monitor::ON` if `Filters::monitored` and `monitor::is_running` agree. Never leave it to the configuration, and never use `true` without the setting that keeps Git from starting a monitor.
+- A path that the user names is passed to Git only through `Filter::paths_for_git`. Git may find more than the filter wants, never less.
 - `wtscope-core` never prints, never exits and never panics. No `unsafe` anywhere.
 - At most 500 lines per file.
 
@@ -35,6 +37,8 @@ All but the last must pass before a commit.
 | Which worktrees are safe to remove | `crates/wtscope-core/src/stale.rs`, tests in `crates/wtscope-cli/tests/stale.rs` |
 | Whether two commits merge | `crates/wtscope-core/src/merge.rs`, `scratch.rs`, `crates/wtscope-cli/src/merge.rs`, tests in `crates/wtscope-cli/tests/merge_check.rs` |
 | Who commits and pushes | `crates/wtscope-core/src/identity.rs`, `remote.rs`, `gh.rs`, `crates/wtscope-cli/src/identity.rs`, tests in `crates/wtscope-cli/tests/identity.rs` |
+| What is asked about single paths | `Filter` in `crates/wtscope-core/src/overlap.rs`, tests in `crates/wtscope-cli/tests/paths.rs` |
+| When the file system monitor is used | `crates/wtscope-core/src/monitor.rs`, `parse_filters` in `git.rs`, `Crew::look` in `inspect.rs`, tests in `crates/wtscope-cli/tests/monitor.rs` |
 | How Git is called | `crates/wtscope-core/src/git.rs`, `process.rs` |
 | Text and JSON output | `crates/wtscope-cli/src/text.rs`, `json.rs`, `assets/v1.output.schema.json` and its copy in `schemas/` |
 | Flags and help | `crates/wtscope-cli/src/args.rs`, `assets/help.txt` |

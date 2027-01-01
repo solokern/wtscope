@@ -27,7 +27,8 @@ Repo ────────┼─ git rev-parse ─────┼────
 | `git` | The only place that starts Git, with the options that keep it from writing or running programs |
 | `scratch` | The temporary repository that takes the objects of a merge |
 | `gh` | The only place that starts `gh`, to ask for the name of its account |
-| `pool` | Runs jobs on at most 16 threads |
+| `monitor` | Whether the file system monitor of Git is running, and how to ask it without starting one |
+| `pool` | Runs jobs on at most 16 threads, and lets only some of them through a `Gate` |
 | `repo`, `worktree`, `base` | Which worktrees there are, what they are compared with |
 | `state` | What only the files in `.git` tell: a rebase in progress, the last move of `HEAD`, whether a branch was ever used |
 | `status`, `submodule` | Uncommitted changes of one worktree and of the submodules in it |
@@ -44,6 +45,12 @@ Repo ────────┼─ git rev-parse ─────┼────
 **Git gives the facts.** `wtscope` does not read the index or objects by itself. A second implementation of Git would be fast and wrong in rare cases, and rare cases are what a gate is for. The price is that starting processes takes most of the time.
 
 **As few processes as possible.** A script needs about three per worktree. Here it is one per worktree, plus about nine for the repository. One `git rev-list --parents --boundary` lists the commits that any worktree has on top of the base, and a walk over that graph finds the merge base of each. One `git diff-tree --stdin` compares all of them. One `git hash-object` reads all edited files that could overlap. If such a batch fails, it is repeated for each worktree alone, so that one broken worktree does not hide the others.
+
+**Git only looks where you ask.** With paths, `status` and `history` pass them on, so `wtscope overlaps src/auth.rs` takes about as long in a repository with 20,000 files as in one with 500. Git reads them as plain names. It must never see less than the filter in `overlap` lets through, so there is an exception: on macOS, Git rewrites accents in its arguments, and then a name in the index that is written in the other way would be missed. Such a path is not passed on, and the filter does the work. Whether a branch has landed is not known if only a part was compared, so `overview` and `stale` never do that.
+
+**Fewer threads for large worktrees on macOS.** `git status` looks at files with up to 20 threads. Eight of them at once keep APFS busy with waiting: with 20,000 files, 8 worktrees take 185 ms that way, and 140 ms if four are looked at together with one thread each. So large worktrees go through a `Gate`. Small ones do not, because it costs more than it saves, and neither do those on Linux, where this was not measured.
+
+**The monitor of Git, but never a new one.** If `git fsmonitor--daemon` is running, `git status` does not have to look at every file. [SECURITY.md](SECURITY.md#the-file-system-monitor) has the conditions. Waiting for its answer takes more than 10 ms, so it is not asked about single paths or about small repositories. It also knows which folders have nothing new in them, but Git only makes use of that (`core.untrackedCache`) if it may list a new folder as one entry. So the files in new folders are a second question.
 
 **An overlap needs different content.** Stacked branches share commits, so the same file with the same content in two worktrees is counted and not listed. Committed and staged files are compared by object id. Edited files are hashed without storing them, up to 16 MiB each and 1,000 per worktree. Whatever cannot be compared cheaply, such as links, partly staged files and submodules, counts as different.
 
