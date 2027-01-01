@@ -125,7 +125,21 @@ Median (and best) time of 30 runs, in a repository with 2,000 files. The script 
 - `wt list` and `git gtr list` answer other questions and are there to compare the waiting time.
 - Memory: the largest process, `git` included, takes 8.5 MB on macOS and 4.8 MB on Linux.
 
-[`benches/run.sh`](benches/run.sh) repeats this in about a minute. [How it is measured](benches/README.md).
+### Large repositories
+
+Median times with 8 worktrees on the same Mac. The script only runs `git status` in one worktree after the other. The last column is with the [file system monitor of Git](#how-do-i-make-it-faster-in-a-large-repository):
+
+| | 500 files | 5,000 files | 20,000 files | 20,000 files, monitor |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential `git status` | 47.5 ms | 95.0 ms | 223.4 ms | 153.8 ms |
+| `wtscope overview` | 23.2 ms | 58.0 ms | 131.5 ms | 35.3 ms |
+| `wtscope overlaps` | 22.9 ms | 57.7 ms | 141.7 ms | 35.4 ms |
+| `wtscope overlaps <file>` | 18.3 ms | 22.1 ms | 24.2 ms | 23.4 ms |
+| `wtscope overlaps <folder>`, 100 files | 21.7 ms | 25.6 ms | 29.5 ms | 29.0 ms |
+
+If you ask about a file or a folder, Git only looks there. So that takes about as long in a large repository as in a small one.
+
+[`benches/run.sh`](benches/run.sh) repeats the first two tables in about a minute. [How it is measured](benches/README.md).
 
 ## Usage
 
@@ -331,7 +345,19 @@ Give each agent a worktree of its own and the snippet above. An agent then runs 
 
 ### Is it really read-only?
 
-Yes. A test compares every file of a repository, with content and modification time, before and after each command. Not even Git's index is refreshed, and no hook, file system monitor, filter, merge driver or pager of the repository runs. `merge-check` needs a place for the merged files, so it uses a private temporary folder and deletes it. [SECURITY.md](SECURITY.md#what-wtscope-protects) describes the one trace that Git may leave there: a newer time stamp on an object that exists already. That has one visible effect: with Git LFS, a file whose time stamp changed can be listed as changed, and a note says so.
+Yes. A test compares every file of a repository, with content and modification time, before and after each command. Not even Git's index is refreshed, and no hook, filter, merge driver, pager or program in `core.fsmonitor` runs. If you run the file system monitor of Git yourself, it changes the time stamp of [one folder of its own](SECURITY.md#the-file-system-monitor). `merge-check` needs a place for the merged files, so it uses a private temporary folder and deletes it. [SECURITY.md](SECURITY.md#what-wtscope-protects) describes the one trace that Git may leave there: a newer time stamp on an object that exists already. That has one visible effect: with Git LFS, a file whose time stamp changed can be listed as changed, and a note says so.
+
+### How do I make it faster in a large repository?
+
+Ask about the files that you are going to edit: `wtscope overlaps src/auth.rs`. On macOS, you can also let Git watch the files, which makes every `git status` faster, and `wtscope` with it:
+
+```sh
+git config core.fsmonitor true
+git config core.untrackedCache true
+git fsmonitor--daemon start     # in each worktree, or let the next git status do it
+```
+
+`wtscope` uses this monitor if it is running already, and never starts one. Any other value of `core.fsmonitor` names a program, and that never runs. [SECURITY.md](SECURITY.md#the-file-system-monitor) has the details.
 
 ### Why not a script with `git status` in a loop?
 

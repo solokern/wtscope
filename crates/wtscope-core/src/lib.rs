@@ -38,6 +38,7 @@ mod history;
 mod identity;
 mod inspect;
 mod merge;
+mod monitor;
 mod name;
 mod overlap;
 mod overview;

@@ -159,6 +159,23 @@ impl Sandbox {
         command
     }
 
+    /// The Git commands that a run starts. Git writes them down if the user's own configuration asks
+    /// for it.
+    pub fn commands(&self, args: &[&str]) -> Vec<String> {
+        let trace = self.path("trace");
+        let _ = fs::remove_file(&trace);
+        let settings = fs::read_to_string(self.path(".gitconfig")).unwrap();
+        let target = format!("[trace2]\nperfTarget = {}\n", trace.display());
+        self.write(".gitconfig", &format!("{settings}{target}"));
+        let ran = self.run(args);
+        self.write(".gitconfig", &settings);
+        assert!(ran.code < 2, "{}", ran.err);
+        let text = fs::read_to_string(&trace).unwrap();
+        fs::remove_file(trace).unwrap();
+        let starts = text.lines().filter(|line| line.contains("| start "));
+        starts.map(str::to_owned).collect()
+    }
+
     pub fn run_in(&self, folder: &str, args: &[&str]) -> Ran {
         Ran::new(self.wtscope(folder).args(args).output().unwrap())
     }

@@ -4,6 +4,7 @@ use crate::{
     Error, Name, Result,
     content::{self, Version},
     git::{Filters, Git, success},
+    monitor,
 };
 use std::{collections::BTreeSet, ffi::OsStr, path::Path};
 
@@ -15,6 +16,30 @@ pub(crate) enum Detail {
     /// Untracked folders as one entry, and what is ignored.
     Ignored,
 }
+
+/// How Git finds out what has changed. The answer is the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// It looks at every file, with as many threads as it likes.
+    Alone,
+    /// It looks at every file with a single thread, because others are at work beside it.
+    Beside,
+    /// It asks its monitor, which has to be running.
+    Monitor,
+}
+
+/// What to look at in one worktree.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Look<'a> {
+    pub(crate) detail: Detail,
+    /// Only these files and folders, or everything if there are none.
+    pub(crate) paths: &'a [Name],
+    /// The worktrees inside of it, with a slash at the end. They are not its untracked files.
+    pub(crate) nested: &'a BTreeSet<Name>,
+}
+
+/// So many new folders fit into the arguments of one process.
+const MAX_FOLDERS: usize = 200;
 
 /// One path that differs from the last commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,16 +118,44 @@ impl Status {
     }
 }
 
-/// Runs `git status` in one worktree, but not in its submodules. `nested` has the worktrees inside of it, with a slash at the
-/// end. They are not its untracked files.
+/// Runs `git status` in one worktree, but not in its submodules.
 pub(crate) fn status(
     git: &Git,
     filters: &Filters,
     worktree: &Path,
-    detail: Detail,
-    nested: &BTreeSet<Name>,
+    look: Look<'_>,
+    way: Way,
 ) -> Result<Status> {
-    let mut args = vec![
+    let settings = match way {
+        Way::Alone => filters.clone(),
+        Way::Beside => filters.with(&["-c", "core.preloadIndex=false"]),
+        Way::Monitor => filters.with(&monitor::ON),
+    };
+    let untracked = match (look.detail, way) {
+        // What the monitor knows about folders is only of use to Git if it may list a new folder as
+        // one entry. So the files in those are a second question, if there are any.
+        (Detail::Files, Way::Monitor) => &["--untracked-files=normal"][..],
+        (Detail::Files, _) => &["--untracked-files=all"],
+        (Detail::Ignored, _) => &["--untracked-files=normal", "--ignored=matching"],
+    };
+    let mut status = ask(git, &settings, worktree, untracked, look.paths)?;
+    if look.detail == Detail::Files && way == Way::Monitor {
+        status = open_folders(git, filters, worktree, status)?;
+    }
+    status
+        .changes
+        .retain(|change| !(change.is_untracked() && look.nested.contains(&change.path)));
+    Ok(status)
+}
+
+fn ask(
+    git: &Git,
+    settings: &Filters,
+    worktree: &Path,
+    untracked: &[&str],
+    paths: &[Name],
+) -> Result<Status> {
+    let options = [
         "status",
         "--porcelain=v2",
         "-z",
@@ -111,18 +164,35 @@ pub(crate) fn status(
         // would run programs. See `submodule`.
         "--ignore-submodules=dirty",
     ];
-    args.extend(match detail {
-        Detail::Files => &["--untracked-files=all"][..],
-        Detail::Ignored => &["--untracked-files=normal", "--ignored=matching"],
-    });
-    let args: Vec<&OsStr> = args.into_iter().map(OsStr::new).collect();
-    let mut status = parse(&success(
-        &args,
-        git.finish(worktree, filters, &args, Vec::new())?,
-    )?)?;
-    status
-        .changes
-        .retain(|change| !(change.is_untracked() && nested.contains(&change.path)));
+    let options = options.iter().chain(untracked).chain(&["--"]);
+    let mut args: Vec<&OsStr> = options.map(OsStr::new).collect();
+    args.extend(paths.iter().map(Name::as_os_str));
+    let done = git.finish(worktree, settings, &args, Vec::new())?;
+    parse(&success(&args, done)?)
+}
+
+/// Replaces each new folder with the files in it.
+fn open_folders(
+    git: &Git,
+    filters: &Filters,
+    worktree: &Path,
+    mut status: Status,
+) -> Result<Status> {
+    let all = ["--untracked-files=all"];
+    let is_folder =
+        |change: &mut Change| change.is_untracked() && change.path.as_bytes().ends_with(b"/");
+    let folders = status.changes.extract_if(.., is_folder);
+    let folders: Vec<Name> = folders.map(|folder| folder.path).collect();
+    if folders.len() > MAX_FOLDERS {
+        return ask(git, filters, worktree, &all, &[]);
+    }
+    if !folders.is_empty() {
+        let inside = ask(git, filters, worktree, &all, &folders)?;
+        // A file that is no longer tracked but still there has two records, and the first answer
+        // had the other one.
+        let files = inside.changes.into_iter().filter(Change::is_untracked);
+        status.changes.extend(files);
+    }
     Ok(status)
 }
 
